@@ -1,5 +1,5 @@
 import { cargoApi } from './marketplaceApi';
-import { isOpenTrip } from './transitView';
+import { cediAmount, isOpenTrip } from './transitView';
 
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -11,6 +11,47 @@ const same = (a, b) => a?.id === b.id && a.businessProfileId === b.businessProfi
   a.transitTripId === b.transitTripId && a.waybillNumber === b.waybillNumber;
 const problem = message => ({ problem: message, denied: message === denied });
 const station = value => typeof value === 'string' && value.trim().length > 0;
+
+export function canPriceParcel(parcel, at) {
+  // A closed waybill can receive its missing legacy amount once. A declared
+  // free journey already has a price and must never be offered another one.
+  return id(at) && parcel.businessProfileId === at && id(parcel.id) && id(parcel.transitTripId)
+    && iso(parcel.updatedAt) && ['PENDING', 'LOADED', 'IN_TRANSIT', 'LOST', 'DELIVERED', 'RETURNED'].includes(parcel.status)
+    && parcel.priceGhs === null;
+}
+
+// Compare decimal strings without rounding the price through a floating point number.
+export function pesewas(value) {
+  if (!['number', 'string'].includes(typeof value)) return null;
+  const amount = cediAmount(value, { allowZero: true });
+  if (amount === null) return null;
+  const [whole, fraction = ''] = amount.split('.');
+  return whole.replace(/^0+(?=\d)/, '') + fraction.padEnd(2, '0');
+}
+
+// Rechecking only reads the station record. An unchanged, unpriced record
+// permits a deliberate retry. A different revision needs a fresh review.
+export async function saveParcelPrice(parcel, at, priceGhs, checkOnly, signal) {
+  if (!canPriceParcel(parcel, at) || pesewas(priceGhs) === null || signal.aborted) return problem(changed);
+  const review = { expectedTripId: parcel.transitTripId, expectedUpdatedAt: parcel.updatedAt };
+  try {
+    const answer = checkOnly
+      ? await cargoApi.openParcel(parcel.id, at, signal)
+      : await cargoApi.setPrice(parcel.id, priceGhs, at, review);
+    const row = answer?.parcel;
+    if (signal.aborted || answer?.success !== true || !same(row, parcel)
+      || row.status !== parcel.status || !iso(row.updatedAt)) return problem(unknown);
+    if (checkOnly && row.updatedAt === parcel.updatedAt && canPriceParcel(row, at)) {
+      return { retry: true, problem: 'This parcel still has no price. Check the amount before saving again.' };
+    }
+    if (Date.parse(row.updatedAt) <= Date.parse(parcel.updatedAt)) return problem(unknown);
+    if (pesewas(row.priceGhs) !== pesewas(priceGhs)) return problem(changed);
+    return { saved: true };
+  } catch (error) {
+    if (accessLost(error)) return problem(denied);
+    return problem(error?.statusCode === 409 ? changed : unknown);
+  }
+}
 
 // Keep the displayed route and time, not just a trip id whose timetable can
 // change while the reassignment dialog is open.

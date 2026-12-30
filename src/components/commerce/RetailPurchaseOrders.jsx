@@ -19,7 +19,7 @@
  * costs were kept in cedis has only USDC figures: it says it has no cedi cost
  * yet, and the USDC figures are never shown or converted.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, FileText, Plus, X } from '@/components/icons';
 
@@ -30,6 +30,7 @@ import { toast } from '@/lib/toast';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import WhatCame, { confirmsDelivery, deliveryOf } from './WhatCame';
+import StockScanner, { confirmsCount, scanLines } from './StockScanner';
 import {
   asList, cediFieldText, dateText, hasFigure, MAX_PACK_LINE_UNITS, NO_CEDI_COST, packsText, pesewasOf, pesewasText, plainMessage, PO_OPEN, PO_STATUS,
   statusOf, unitCountText, unitsOfLine, wholeNumber,
@@ -227,8 +228,13 @@ function OrderForm({ suppliers, products, productsNote, onClose, onDenied }) {
 }
 
 // ── Look at one order; receive or cancel it ──────────────────────────────────
-function OrderDetail({ order, start, canManage, onClose, onDenied }) {
-  const { retailApi } = useRetailClient();
+function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied }) {
+  const { retailApi, businessId, userId } = useRetailClient();
+  const current = useRef(true);
+  useEffect(() => {
+    current.current = true;
+    return () => { current.current = false; };
+  }, []);
   const inCedis = isCediOrder(order);
   const queryClient = useQueryClient();
   const [intent, setStep] = useState(start); // null | 'receive' | 'cancel'
@@ -243,13 +249,33 @@ function OrderDetail({ order, start, canManage, onClose, onDenied }) {
   const [checkHistory, setCheckHistory] = useState(false);
   const open = canManage && PO_OPEN.includes(order.status) && !checkHistory;
   const step = open ? intent : null;
+  const [scanner, setScanner] = useState(null);
+  const [counted, setCounted] = useState(null);
+  const rows = (step === 'receive' || counted) && scanProducts ? scanLines(lines, scanProducts, businessId) : [];
+  const scope = JSON.stringify([rows, lines.map(line => [line.id, line.productId, line.quantity,
+    line.unitsPerPack, line.sizes, line.receiptTrace?.locationId])]);
+  const [invalidated, setInvalidated] = useState(false);
+  const stale = invalidated || ((scanner ?? counted) !== null && (scanner ?? counted) !== scope);
+  useEffect(() => {
+    if (stale) setInvalidated(true);
+  }, [stale]);
+  const scanning = scanner !== null;
+  function applyCount(counts) {
+    setTyped(Object.fromEntries(lines.map(line => [line.id, { came: String(counts[line.id] ?? 0) }])));
+    setCounted(scope);
+    setScanner(null);
+  }
 
   const change = useMutation({
     mutationFn: (body) => retailApi.updatePurchaseOrder(order.id, body),
+    networkMode: 'always', retry: false,
     onSuccess: (result, body) => {
-      queryClient.invalidateQueries({ queryKey: ['retail'] });
-      queryClient.invalidateQueries({ queryKey: ['products'] });
-      if (!confirmsDelivery(result, order.id, body)) {
+      queryClient.invalidateQueries({ predicate: ({ queryKey: key }) =>
+        ['retail', 'products', 'pos-products'].includes(key[0]) &&
+        (current.current || (key.at(-2) === businessId && key.at(-1) === userId)) });
+      if (!current.current) return;
+      if (!confirmsDelivery(result, order.id, body) || (counted && body.status === 'RECEIVED' &&
+          !confirmsCount(result.purchaseOrder, businessId, lines, body))) {
         setCheckHistory(true);
         setProblem('We could not confirm all the details. Check the order and stock history before trying again.');
         return;
@@ -257,7 +283,17 @@ function OrderDetail({ order, start, canManage, onClose, onDenied }) {
       toast.go(body.status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
       onClose();
     },
-    onError: (error) => refused(error) ? onDenied(error) : setProblem(plainMessage(error, 'The purchase order was not updated.')),
+    onError: (error) => {
+      if (!current.current) return;
+      if (refused(error)) return onDenied(error);
+      if (counted && (!error?.statusCode || error.statusCode >= 500 || error.statusCode === 409)) {
+        setCheckHistory(true);
+        setProblem('The receipt is unconfirmed. Check stock history before trying again.');
+        queryClient.invalidateQueries({ queryKey: ['retail'] });
+        return;
+      }
+      setProblem(plainMessage(error, 'The purchase order was not updated.'));
+    },
   });
 
   return (
@@ -301,7 +337,7 @@ function OrderDetail({ order, start, canManage, onClose, onDenied }) {
         </div>
       </Card>
 
-      {step === 'receive' && (
+      {step === 'receive' && !scanning && !stale && (
         <div className="i-banner">
           <CheckCircle2 size={16} strokeWidth={1.75} />
           <div className="i-banner__body">
@@ -318,11 +354,17 @@ function OrderDetail({ order, start, canManage, onClose, onDenied }) {
           </div>
         </div>
       )}
-      {step === 'receive' && (
+      {step === 'receive' && (stale ? <>
+        <div role="alert">The order or product list changed. Check the latest quantities before receiving stock.</div>
+        <Button onClick={() => { setTyped({}); setScanner(null); setCounted(null); setInvalidated(false); }}>Discard count and check again</Button>
+      </> : scanning ? <StockScanner purchase rows={rows} cancel={() => setScanner(null)} apply={applyCount} /> : (
         <fieldset disabled={change.isPending} style={{ minWidth: 0, border: 0, margin: 0, padding: 0 }}>
+          {rows.length > 0 && Object.keys(typed).length === 0 && <Button type="button" style={{ minHeight: 48 }}
+            onClick={() => setScanner(scope)}>Count by barcode</Button>}
+          {counted && <p className="i-small">Review each quantity. Unscanned lines start at zero. Enter full packs and split units by size before receiving.</p>}
           <WhatCame lines={lines} typed={typed} onChange={setTyped} />
         </fieldset>
-      )}
+      ))}
       {step === 'receive' && delivery.nothing && <div className="i-small" role="status">Nothing came at all? Go back and cancel the order instead.</div>}
       {step === 'cancel' && (
         <div className="i-banner">
@@ -342,7 +384,7 @@ function OrderDetail({ order, start, canManage, onClose, onDenied }) {
             <Button variant="primary" icon={CheckCircle2} onClick={() => setStep('receive')}>Receive</Button>
           </>
         )}
-        {step === 'receive' && (
+        {step === 'receive' && !scanning && !stale && (
           <>
             <Button variant="ghost" disabled={change.isPending} onClick={() => { setStep(null); setProblem(null); }}>Back</Button>
             <Button variant="primary" icon={CheckCircle2} busy={change.isPending} disabled={!delivery.ready} onClick={() => change.mutate(delivery.body)}>
@@ -372,7 +414,7 @@ export default function RetailPurchaseOrders(props) {
   return <OrdersAtWorkplace key={JSON.stringify([businessId, userId])} {...props} />;
 }
 
-function OrdersAtWorkplace({ query, suppliers, catalogue, adminView, canManage }) {
+function OrdersAtWorkplace({ query, suppliers, catalogue, adminView, canManage, canScan }) {
   const [denial, setDenial] = useState(null);
   // A cycle can fail while validating a newly fetched page. Only offer
   // continuation when there is still a verified cursor to retry.
@@ -454,7 +496,9 @@ function OrdersAtWorkplace({ query, suppliers, catalogue, adminView, canManage }
         {making && <OrderForm suppliers={activeSuppliers} products={products} productsNote={productsNote} onClose={() => setMaking(false)} onDenied={setDenial} />}
       </Dialog>
       <Dialog open={!!looked} onClose={() => setLook(null)} title={looked ? `Purchase order ${looked.poNumber}` : 'Purchase order'} width={620}>
-        {looked && <OrderDetail key={`${looked.id}-${look.start}`} order={looked} start={look.start} canManage={canManage} onClose={() => setLook(null)} onDenied={setDenial} />}
+        {looked && <OrderDetail key={JSON.stringify([looked.id, look.start, canManage])}
+          order={looked} start={look.start} canManage={canManage} onClose={() => setLook(null)} onDenied={setDenial}
+          scanProducts={canScan && !adminView && !catalogue.isError && !catalogue.data?.truncated ? products : null} />}
       </Dialog>
     </section>
   );

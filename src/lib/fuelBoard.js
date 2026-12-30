@@ -54,7 +54,7 @@ export function fuelBoardApiFor(businessId) {
     return reply;
   };
   return {
-    read: async () => readFuelBoard(await send('/api/business-os/fuel/stations')),
+    read: async () => readFuelBoard(await send('/api/business-os/fuel/stations', { cache: 'no-store' })),
     say: (station, grade, isAvailable) => save(station, grade, { isAvailable }),
     add: (station, grade, priceGhs) => save(station, grade, priceGhs ? { isAvailable: true, priceGhs } : { isAvailable: true }),
     price: (station, grade, priceGhs) => save(station, grade, { priceGhs }),
@@ -100,7 +100,7 @@ export function readFuelBoard(raw) {
 /** 'AVAILABLE', 'FINISHED' or 'NOT_CONFIRMED', at this minute. */
 export function fuelState(line, freshHours, now) {
   const age = now - Date.parse(line.saidAt);
-  if (!(age <= freshHours * HOUR)) return 'NOT_CONFIRMED';
+  if (!(age >= 0 && age <= freshHours * HOUR)) return 'NOT_CONFIRMED';
   return line.state;
 }
 

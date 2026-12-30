@@ -46,6 +46,7 @@ import Reservations, { ReservationAction } from '@/components/transit/Reservatio
 import { RESERVATION_CONFIRM, holdText, owesOperator } from '@/lib/transitReservations';
 import { saleOutcome } from '@/lib/transitCounterModel';
 import { useAuth } from '@/lib/AuthContext';
+import { useParcelIntake } from '@/lib/parcelIntake';
 import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
 import ParcelSteps, { ParcelCode } from '@/components/transit/ParcelSteps';
 import { cediAmount, clock, humanize, isOpenTrip, serverSaid, ghs, useRights, vehicleName, when } from '@/lib/transitView';
@@ -129,7 +130,7 @@ function tripDays(trips) {
 
 export default function TransitManifests() {
   const qc = useQueryClient();
-  const { ready, can } = useRights();
+  const { ready, can, status: permissionStatus } = useRights();
   const mayTrips = can('transit.trips.view');
   const mayManifest = can('transit.manifests.view');
   const { isAdminView, user, bizProfile } = useAuth();
@@ -137,7 +138,7 @@ export default function TransitManifests() {
   const mayBoard = !isAdminView && can('transit.manifests.manage');
   const mayRecordPaid = !isAdminView && can(RESERVATION_CONFIRM);
   const mayCargo = can('transit.cargo.view');
-  const mayMoveCargo = can('transit.cargo.manage');
+  const mayMoveCargo = Boolean(permissionStatus === 'resolved' && !isAdminView && user?.id && bizProfile?.id && mayCargo && can('transit.cargo.manage'));
   const mayReassign = can('transit.trips.manage');
   const mayFleet = can('transit.fleet.view');
 
@@ -153,9 +154,9 @@ export default function TransitManifests() {
   // answer was lost and the manifest read afterwards shows it boarded (`row` is then that newer row).
   const [ticket, setTicket] = useState(null);
   const [payFor, setPayFor] = useState(null); // the passenger whose payment to the business is being recorded
-  const [parcelForm, setParcelForm] = useState(null);
+  const intake = useParcelIntake(user?.id, bizProfile?.id, mayMoveCargo, selectedTrip);
+  const { form: parcelForm, setForm: setParcelForm } = intake;
   const [parcelError, setParcelError] = useState('');
-  const [madeCode, setMadeCode] = useState(null);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [replacement, setReplacement] = useState('');
   const [reassignError, setReassignError] = useState('');
@@ -204,7 +205,6 @@ export default function TransitManifests() {
 
   // Another trip: a form or a boarding opened for the one before is closed, never sent for this one.
   useEffect(() => {
-    setParcelForm(null);
     setParcelError('');
     setBoardTarget(null);
     setAzamanId('');
@@ -299,6 +299,7 @@ export default function TransitManifests() {
   const closeTicket = () => { if (!ticket?.busy) setTicket(null); };
 
   const addParcel = async () => {
+    if (busy || intake.pending || !mayMoveCargo || !parcelForm) return;
     const f = parcelForm;
     const weightKg = Number(f.weightKg);
     const priceGhs = cediAmount(f.priceGhs, { allowZero: true });
@@ -318,18 +319,9 @@ export default function TransitManifests() {
     };
     if (f.size) body.size = f.size;
     if (f.senderPhone.trim()) body.senderPhone = f.senderPhone.trim();
-    setBusy(true);
     setParcelError('');
-    try {
-      const answer = await cargoApi.create(body);
-      toast.go('Parcel added');
-      setParcelForm(null);
-      if (answer?.handoverCode) setMadeCode(answer);
-      refreshManifest();
-    } catch (e) {
-      setParcelError(serverSaid(e, 'The parcel could not be added.'));
-    }
-    setBusy(false);
+    await intake.send(body, err => setParcelError(serverSaid(err, 'The parcel could not be added.')),
+      () => toast.go('Parcel added'), refreshManifest);
   };
 
   const reassign = async () => {
@@ -502,7 +494,7 @@ export default function TransitManifests() {
                         </div>
                       </div>
                       <div className="i-row__end">
-                        <ParcelPrice parcel={p} mayManage={mayMoveCargo} onSaved={refreshManifest} />
+                        <ParcelPrice businessId={bizProfile?.id} parcel={p} mayManage={mayMoveCargo} onSaved={refreshManifest} />
                         <Tag tone={meta.tone} mark={meta.mark}>{meta.label}</Tag>
                         {mayMoveCargo && <ParcelSteps parcel={p} trips={trips} onSaved={(step) => {
                           refreshManifest();
@@ -641,10 +633,11 @@ export default function TransitManifests() {
       <ReservationAction act={payFor && { kind: 'paid', row: payFor, kept: true }} onClose={() => setPayFor(null)} />
 
       {/* A parcel */}
-      <ParcelCode made={madeCode} onDone={() => setMadeCode(null)} />
+      <ParcelCode made={intake.made} onDone={intake.close} />
 
-      <Dialog open={Boolean(parcelForm)} onClose={() => setParcelForm(null)}
+      <Dialog open={Boolean(parcelForm || intake.problem)} onClose={intake.close}
         title={parcelForm && trip && parcelForm.tripId === trip.id ? `Add a parcel to ${trip.routeName || `${trip.origin} to ${trip.destination}`}` : 'Add a parcel'} width={480}>
+        {intake.problem && <FormProblem>{intake.problem}</FormProblem>}
         {parcelForm && (
           <div style={{ display: 'grid', gap: 14 }}>
             {parcelError && <FormProblem>{parcelError}</FormProblem>}
@@ -666,8 +659,8 @@ export default function TransitManifests() {
               <input type="checkbox" checked={parcelForm.fragile} onChange={(e) => setParcelForm({ ...parcelForm, fragile: e.target.checked })} /> Fragile
             </label>
             <div style={FOOT}>
-              <Button variant="ghost" onClick={() => setParcelForm(null)}>Cancel</Button>
-              <Button variant="primary" busy={busy} onClick={addParcel}>Add parcel</Button>
+              <Button variant="ghost" disabled={intake.pending} onClick={intake.close}>Cancel</Button>
+              <Button variant="primary" busy={busy || intake.pending} onClick={addParcel}>Add parcel</Button>
             </div>
           </div>
         )}

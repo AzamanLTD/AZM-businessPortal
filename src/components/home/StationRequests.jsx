@@ -30,10 +30,15 @@ function Disclosure({ children }) {
 }
 
 const stockKey = row => JSON.stringify([row.locationId, row.grade]);
+const canRead = () => !document.hidden && navigator.onLine !== false;
+const refreshInProgress = new Error('Check the updated queue.');
 
 function Queue({ businessId, userId }) {
   const client = useQueryClient();
-  const key = ['stationRequests', businessId, userId];
+  const generation = useRef(0);
+  const [visit, setVisit] = useState(() => canRead() ? 0 : null);
+  const scope = ['stationRequests', businessId, userId];
+  const key = [...scope, visit];
   const api = useMemo(() => fuelRequestsFor(businessId), [businessId]);
   const [notice, setNotice] = useState('');
   const [, tick] = useState(0);
@@ -42,23 +47,48 @@ function Queue({ businessId, userId }) {
   const [checkingStock, setCheckingStock] = useState(false);
   const sending = useRef(false);
   const active = useRef(false);
+  const current = id => active.current && generation.current === id && canRead();
   useEffect(() => {
     active.current = true;
-    return () => { active.current = false; };
+    // Each return needs its own fresh list, even if a suspended fetch
+    // finishes late or a write was already on its way to the station.
+    const pause = () => {
+      generation.current++;
+      setVisit(null);
+      setNotice('');
+      setCheckingStock(false);
+    };
+    const resume = () => {
+      if (canRead()) setVisit(generation.current);
+      else pause();
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('pagehide', pause);
+    window.addEventListener('pageshow', resume);
+    window.addEventListener('offline', pause);
+    window.addEventListener('online', resume);
+    return () => {
+      active.current = false;
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('pagehide', pause);
+      window.removeEventListener('pageshow', resume);
+      window.removeEventListener('offline', pause);
+      window.removeEventListener('online', resume);
+    };
   }, []);
   // A driver can cancel a pending request even when the station is out.
   // Seeing that request again does not establish that stock has returned.
   async function checkStock(stops) {
-    if (!stops.size || !active.current) return;
+    if (!stops.size || !current(visit)) return;
     setCheckingStock(true);
     const queryKey = ['fuelBoard', businessId, userId];
     try {
       await client.cancelQueries({ queryKey, exact: true });
-      if (!active.current) return;
+      if (!current(visit)) return;
       const board = await client.fetchQuery({
         ...ASK_NOW, queryKey, queryFn: fuelBoardApiFor(businessId).read, staleTime: 0, retry: false,
       });
-      if (!active.current) return;
+      if (!current(visit)) return;
       const remaining = new Set(stops);
       for (const station of board.stations) {
         for (const line of station.board) {
@@ -69,35 +99,38 @@ function Queue({ businessId, userId }) {
       }
       setSoldOut(remaining);
     } catch (error) {
-      if (!active.current) return;
+      if (!current(visit)) return;
       if (isRefusal(error)) setBlocked(true);
       setNotice('Stock could not be checked. Refresh requests before acknowledging that fuel.');
     } finally {
-      if (active.current) setCheckingStock(false);
+      if (current(visit)) setCheckingStock(false);
     }
   }
   const query = useQuery({
-    ...ASK_NOW, queryKey: key, queryFn: api.list, retry: false, gcTime: 0,
+    ...ASK_NOW, queryKey: key, enabled: visit !== null, queryFn: api.list, retry: false, gcTime: 0,
     placeholderData: () => undefined, staleTime: 0, refetchOnMount: 'always',
     refetchInterval: q => isRefusal(q.state.error) ? false : 12_000,
   });
+  // Query observers render asynchronously. Check the cache itself both
+  // on tap and just before sending, so a newer read always wins.
+  const canAcknowledge = (row, from) => {
+    const latest = client.getQueryState(key);
+    return current(from) && !blocked && !soldOut.has(stockKey(row)) && latest?.status === 'success' &&
+      latest.fetchStatus === 'idle' && latest.data.includes(row);
+  };
   const change = useMutation({
     ...SEND_NOW, retry: false,
-    mutationFn: row => {
-      if (!active.current || blocked || soldOut.has(stockKey(row))) throw new Error('Request unavailable');
+    mutationFn: ({ row, from }) => {
+      if (!canAcknowledge(row, from)) throw refreshInProgress;
       return api.acknowledge(row);
     },
-    onMutate: async () => {
-      setNotice('');
-      await client.cancelQueries({ queryKey: key, exact: true });
-    },
-    onSuccess: receipt => {
-      if (!active.current) return;
+    onSuccess: (receipt, { from }) => {
+      if (!current(from)) return;
       setNotice(receipt.reference + ' acknowledged. The driver can check the request in Azaman.');
       client.setQueryData(key, rows => rows?.filter(row => row.id !== receipt.id));
     },
-    onError: async (error, row) => {
-      if (!active.current) return;
+    onError: async (error, { row, from }) => {
+      if (!current(from) || error === refreshInProgress) return;
       const status = error.statusCode ?? error.status;
       if (status === 409 && error.code === 'GRADE_FINISHED') {
         const stops = new Set(soldOut).add(stockKey(row));
@@ -113,8 +146,13 @@ function Queue({ businessId, userId }) {
           : 'Acknowledgement uncertain. Check the queue before trying again.');
       }
     },
-    onSettled: async () => {
-      if (active.current) await client.invalidateQueries({ queryKey: key, exact: true });
+    onSettled: async (_receipt, error, { from }) => {
+      // A returning tab may still be fetching its first list from before
+      // this write settled. Start that read again after the answer.
+      if (active.current && error !== refreshInProgress) {
+        if (generation.current !== from) await client.cancelQueries({ queryKey: scope });
+        await client.invalidateQueries({ queryKey: scope });
+      }
       sending.current = false;
     },
   });
@@ -131,13 +169,17 @@ function Queue({ businessId, userId }) {
     document.addEventListener('visibilitychange', refreshClock);
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refreshClock); };
   }, [nextExpiry]);
+  if (visit === null) return <Card data-testid="station-requests">
+    <CardHead>Driver requests</CardHead>
+    <CardBody><p role="status">Requests will refresh when you return online.</p></CardBody>
+  </Card>;
   const refused = isRefusal(query.error);
   return <Card data-testid="station-requests">
     <CardHead style={{ flexWrap: 'wrap', gap: 8 }}>
       <span>Driver requests</span>
       <Button variant="ghost" style={{ minHeight: 48 }} onClick={async () => {
         const result = await query.refetch();
-        if (!active.current || !result.isSuccess) return;
+        if (!current(visit) || !result.isSuccess) return;
         setBlocked(false);
         setNotice('');
         const waiting = result.data.filter(row => soldOut.has(stockKey(row))).map(stockKey);
@@ -161,13 +203,14 @@ function Queue({ businessId, userId }) {
                   {soldOut.has(stockKey(row)) && <p className="i-small">Sold out. Refresh requests after restocking.</p>}
                   <small>Expires at {new Date(row.expiresAt).toLocaleTimeString('en-GB', { timeZone: 'Africa/Accra', hour: '2-digit', minute: '2-digit' })} GMT</small>
                 </div>
-                <Button style={{ minHeight: 48 }} disabled={change.isPending || checkingStock || soldOut.has(stockKey(row))}
+                <Button style={{ minHeight: 48 }} disabled={query.isFetching || change.isPending || checkingStock || soldOut.has(stockKey(row))}
                   aria-label={'Acknowledge ' + row.reference}
                   onClick={() => {
-                    if (sending.current || change.isPending || checkingStock || soldOut.has(stockKey(row))) return;
+                    if (sending.current || change.isPending || checkingStock || !canAcknowledge(row, visit)) return;
                     if (Date.parse(row.expiresAt) <= Date.now()) { tick(value => value + 1); return; }
                     sending.current = true;
-                    change.mutate(row);
+                    setNotice('');
+                    change.mutate({ row, from: visit });
                   }}>Acknowledge</Button>
               </div>)}
             </>}

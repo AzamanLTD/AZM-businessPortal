@@ -47,6 +47,8 @@ describe('Units set aside for orders', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit Shea butter 250g' }));
     expect(within(await screen.findByRole('dialog')).getByText(/Leave out the 3 units set aside for orders/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Radix keeps the desk inaccessible until the exit animation finishes.
+    await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).toBeNull(), { timeout: 3000 });
     await openCount();
     const row = within(await screen.findByTestId('retail-count-items')).getByText('Shea butter 250g').closest('tr');
     expect(within(row).getByTestId('count-row-reserved').textContent).toBe('3');

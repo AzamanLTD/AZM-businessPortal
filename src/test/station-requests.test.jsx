@@ -24,7 +24,7 @@ beforeEach(() => {
     createdAt: new Date(Date.now() - 1000).toISOString(), expiresAt: new Date(Date.now() + 500000).toISOString() };
   state.request.mockResolvedValue(list(row));
 });
-afterEach(() => { cleanup(); state.request.mockReset(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); state.request.mockReset(); vi.restoreAllMocks(); vi.useRealTimers(); });
 function open(active = true) {
   const client = new QueryClient();
   const view = visible => <QueryClientProvider client={client}><PaneActiveContext.Provider value={visible}>
@@ -44,12 +44,19 @@ function stock(locationId, grade, available, mins = 0) {
 }
 const finished = { statusCode: 409, code: 'GRADE_FINISHED', message: 'Private server detail' };
 const refresh = () => screen.getByRole('button', { name: 'Refresh requests' });
+const posts = () => state.request.mock.calls.filter(([, options]) => options.method === 'POST');
+function holdNext() {
+  let release;
+  const response = new Promise(resolve => { release = resolve; });
+  state.request.mockReturnValueOnce(response);
+  return data => act(async () => { release(data); });
+}
 describe('station requests on the desk', () => {
   it('checks a scoped reply, blocks a double tap and never claims any payment', async () => {
     open();
     const button = await match();
     expect(screen.getByText('GH₵ 152.25 · Premium petrol')).toBeVisible();
-    expect(state.request).toHaveBeenCalledWith('/api/business-os/fuel/requests', { headers: { 'x-azaman-business': 'shop' } });
+    expect(state.request).toHaveBeenCalledWith('/api/business-os/fuel/requests', { cache: 'no-store', headers: { 'x-azaman-business': 'shop' } });
     let answer;
     state.request.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; })).mockResolvedValue(list());
     fireEvent.click(button);
@@ -63,6 +70,78 @@ describe('station requests on the desk', () => {
     expect(await screen.findByText(/2BC34Z acknowledged/)).toBeVisible();
     expect(await screen.findByText('No drivers waiting.')).toBeVisible();
     expect(screen.queryByText(/paid|payment received/i)).toBeNull();
+  });
+  it('keeps a refresh in charge when a click arrives before the loading state renders', async () => {
+    open();
+    const button = await match();
+    const finish = holdNext();
+    act(() => { refresh().click(); button.click(); });
+    await waitFor(() => expect(button).toBeDisabled());
+    state.request.mockResolvedValue(list());
+    await finish(list());
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    expect(state.request).toHaveBeenCalledTimes(2);
+    expect(posts()).toHaveLength(0);
+  });
+  it('hides an interrupted queue until a new read confirms which drivers are still waiting', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    open();
+    const button = await match();
+    const prior = holdNext();
+    fireEvent.click(refresh());
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.click(button);
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByText(row.reference)).toBeNull();
+    const fresh = holdNext();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(3));
+    await prior(list(row));
+    expect(screen.queryByText(row.reference)).toBeNull();
+    expect(screen.getByText(/Checking for requests/)).toBeVisible();
+    await fresh(list());
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    expect(posts()).toHaveLength(0);
+  });
+  it('requires a successful read after going offline, including on first open', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    open();
+    expect(state.request).not.toHaveBeenCalled();
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    const button = await match();
+    online.mockReturnValue(false);
+    fireEvent.click(button);
+    fireEvent(window, new Event('offline'));
+    expect(screen.queryByText(row.reference)).toBeNull();
+    state.request.mockRejectedValueOnce(new Error('offline'));
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByText(/Could not check driver requests/)).toBeVisible();
+    expect(screen.queryByText(row.reference)).toBeNull();
+    fireEvent.click(refresh());
+    expect(await match()).toBeEnabled();
+    expect(posts()).toHaveLength(0);
+  });
+  it('reconciles a late write after page restore without replaying or showing an old receipt', async () => {
+    open();
+    const button = await match();
+    const answer = holdNext();
+    fireEvent.click(button);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    fireEvent(window, new Event('pagehide'));
+    const beforeAnswer = holdNext();
+    fireEvent(window, new Event('pageshow'));
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(3));
+    state.request.mockResolvedValue(list());
+    await answer(receipt());
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    await beforeAnswer(list(row));
+    expect(screen.queryByText(row.reference)).toBeNull();
+    expect(screen.queryByText(/acknowledged/i)).toBeNull();
+    expect(posts()).toHaveLength(1);
   });
   it('does not retain requests after loss of access, a pane switch or a new identity', async () => {
     const repaint = open(false);
@@ -122,9 +201,9 @@ describe('station requests on the desk', () => {
     expect(screen.getByRole('button', { name: 'Acknowledge ZBC34Z' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Acknowledge YBC34Z' })).toBeEnabled();
     expect(screen.queryByText(/Private server detail/)).toBeNull();
-    expect(state.request).toHaveBeenCalledWith('/api/business-os/fuel/stations', { headers: { 'x-azaman-business': 'shop' } });
+    expect(state.request).toHaveBeenCalledWith('/api/business-os/fuel/stations', { cache: 'no-store', headers: { 'x-azaman-business': 'shop' } });
     for (const stale of [stock('loc 2', row.grade, true), stock(row.locationId, 'DIESEL', true),
-      stock(row.locationId, row.grade, true, 13 * 60)]) {
+      stock(row.locationId, row.grade, true, 13 * 60), stock(row.locationId, row.grade, true, -5)]) {
       board = stale;
       const before = state.request.mock.calls.length;
       fireEvent.click(refresh());
@@ -137,6 +216,21 @@ describe('station requests on the desk', () => {
     await waitFor(() => expect(button).toBeEnabled());
     expect(state.request.mock.calls.filter(([,o]) => o.method === 'POST')).toHaveLength(1);
     expect(screen.queryByText(/acknowledged/i)).toBeNull();
+  });
+  it('does not clear a sold-out block with a restock read from before the page was hidden', async () => {
+    open();
+    const button = await match();
+    state.request.mockRejectedValueOnce(finished);
+    const oldBoard = holdNext();
+    fireEvent.click(button);
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(3));
+    fireEvent(window, new Event('pagehide'));
+    fireEvent(window, new Event('pageshow'));
+    const resumed = await match();
+    await oldBoard(stock(row.locationId, row.grade, true));
+    await waitFor(() => expect(refresh()).toBeEnabled());
+    expect(resumed).toBeDisabled();
+    expect(posts()).toHaveLength(1);
   });
   it('keeps a refused grade disabled when the board cannot be read, then removes a cancelled request', async () => {
     open();
@@ -215,7 +309,7 @@ describe('station requests on the desk', () => {
     state.request.mockResolvedValue(list({ ...row, ...changes }));
     await expect(fuelRequestsFor('shop').list()).rejects.toThrow(/verified/);
   });
-  it.each([{ locationId: 'different' }, { amountGhs: '2.00' }, { status: 'PENDING' }, { acknowledgedAt: null },
+  it.each([{ locationId: 'different' }, { station: 'Accra' }, { amountGhs: '2.00' }, { status: 'PENDING' }, { acknowledgedAt: null },
     { acknowledgedAt: '2001-01-01T00:00:00.000Z' }, { acknowledgedAt: '2099-01-01T00:00:00.000Z' },
     { expiresAt: '2099-01-01T00:00:00.000Z' }])('rejects an invalid receipt %o', async changes => {
     state.request.mockResolvedValue(receipt(changes));

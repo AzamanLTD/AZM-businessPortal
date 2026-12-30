@@ -13,13 +13,14 @@ const labels = {
   RETURNED: 'Returned', LOST: 'Reported lost',
   TRANSFER: 'Received at connecting station', HANDOVER_FLAGGED: 'Handover needs follow-up',
   HANDOVER_CHECKED: 'Handover reviewed',
+  PRICE_RECORDED: 'Price recorded', PRICE_CHANGED: 'Price changed',
 };
 const label = step => Object.hasOwn(labels, step) ? labels[step] : '—';
 const text = value => typeof value === 'string' && value.trim() ? value.trim() : '—';
 
 // A number locates the record. It does not authorise a handover. Read across
 // all trips, without changing the board filters or caching the station record.
-async function findParcel(businessId, number, signal) {
+async function findParcel(businessId, number, signal, mayManage) {
   const send = workplaceRequest(request, businessId);
   const options = { signal, cache: 'no-store' };
   const list = await send(BASE + '?waybill=' + encodeURIComponent(number), options);
@@ -35,14 +36,14 @@ async function findParcel(businessId, number, signal) {
       parcel.businessProfileId !== businessId || !Array.isArray(result.history)) throw new Error();
   return { number, description: text(parcel.description), status: label(parcel.status),
     sender: text(parcel.senderName), receiver: text(parcel.receiverName),
-    history: result.history.map(event => ({
+    history: result.history.filter(event => mayManage || !['PRICE_RECORDED', 'PRICE_CHANGED'].includes(event.step)).map(event => ({
       step: label(event.step), at: typeof event.at === 'string' ? when(event.at) : '—',
       by: text(event.by),
     })).reverse(),
   };
 }
 
-function Search({ businessId, close }) {
+function Search({ businessId, mayManage, close }) {
   const pending = useRef(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +65,7 @@ function Search({ businessId, close }) {
     setProblem('');
     setBusy(true);
     try {
-      const record = await findParcel(businessId, 'W-' + suffix, controller.signal);
+      const record = await findParcel(businessId, 'W-' + suffix, controller.signal, mayManage);
       if (controller.signal.aborted) return;
       if (record) setParcel(record);
       else setProblem('No parcel has this waybill at this business.');
@@ -108,10 +109,10 @@ function Search({ businessId, close }) {
   );
 }
 
-export default function WaybillLookup({ businessId }) {
+export default function WaybillLookup({ businessId, mayManage = false }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button onClick={() => setOpen(true)}>Find by waybill</Button>
-    {open && <Search businessId={businessId} close={() => setOpen(false)} />}
+    {open && <Search key={JSON.stringify([businessId, mayManage])} businessId={businessId} mayManage={mayManage} close={() => setOpen(false)} />}
   </>;
 }

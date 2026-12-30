@@ -1336,6 +1336,7 @@ describe('Cargo', () => {
 
   it('gives a parcel without a cedi price one, sent as it was typed', async () => {
     open(TransitCargo, '', { route: '/transit-cargo' });
+    const before = standInSays('GET', '/api/business-os/transit/cargo').parcels;
     fireEvent.click((await screen.findAllByRole('button', { name: /^Set the price of / }))[0]);
     const dialog = await screen.findByRole('dialog', { name: 'Parcel price' });
     fireEvent.change(within(dialog).getByLabelText('Price (GHS)'), { target: { value: '25.505' } });
@@ -1347,7 +1348,9 @@ describe('Cargo', () => {
     await waitFor(() => expect(asked.some((r) => r.method === 'PATCH')).toBe(true));
     const sent = asked.find((r) => r.method === 'PATCH');
     expect(sent.path).toMatch(/\/transit\/cargo\/[^/]+$/);
-    expect(sent.body).toEqual({ priceGhs: '25.50' });
+    const reviewed = before.find(p => sent.path.endsWith('/' + p.id));
+    expect(sent.body).toEqual({ priceGhs: '25.50', expectedTripId: reviewed.transitTripId, expectedUpdatedAt: reviewed.updatedAt });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Price saved'));
   }, T);
 
   it('staff who may only look at cargo are not offered the price', async () => {
@@ -1574,6 +1577,34 @@ describe('Cargo', () => {
     expect(asked.find(r => r.method === 'PUT' && pattern.test(r.path)).body).toEqual(update);
     fireEvent.click(submit);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Parcel limits' })).toBeNull());
+  }, T);
+
+  it('keeps the code private and blocks a repeat after a mismatched waybill', async () => {
+    open(TransitCargo, '', { route: '/transit-cargo', extraRoutes: () => [{
+      verb: 'POST', pattern: /^\/api\/business-os\/transit\/cargo$/,
+      answer: (m, body) => ({ status: 200, body: {
+        success: true, handoverCode: '482913', parcel: {
+          ...body, id: 'other', transitTripId: 'different', businessProfileId: 'biz-1', waybillNumber: 'W-2DLE4A',
+          status: 'PENDING', hasCode: true, codeBlocked: false, needsTrip: false, updatedAt: '2026-12-30T18:00:00.000Z',
+        },
+      } }),
+    }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a parcel' }));
+    const form = await screen.findByRole('dialog', { name: 'Add a parcel' });
+    fireEvent.change(within(form).getByLabelText('Parcel size'), { target: { value: 'MEDIUM' } });
+    const trip = within(form).getByLabelText('Trip');
+    await waitFor(() => expect(within(trip).getAllByRole('option').length).toBeGreaterThan(1));
+    fireEvent.change(trip, { target: { value: within(trip).getAllByRole('option')[1].value } });
+    for (const [label, value] of [['Sender', 'Kojo'], ['Receiver', 'Esi'], ['Receiver phone', '0244000000'], ['What it is', 'Box'], ['Weight (kg)', '2'], ['Price (GHS)', '3.50']]) {
+      fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+    }
+    expect(document.body.textContent).not.toMatch(/482 ?913/);
+    fireEvent.click(within(form).getByRole('button', { name: 'Add parcel' }));
+    expect(await screen.findByText(/Check the cargo board for a waybill/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add parcel' })).toBeNull();
+    expect(screen.queryByLabelText('Handover code')).toBeNull();
+    expect(toast.go).not.toHaveBeenCalledWith('Parcel added');
+    expect(asked.filter(r => r.method === 'POST' && r.path.endsWith('/transit/cargo'))).toHaveLength(1);
   }, T);
 
   it('shows the receiver\u2019s code once when a parcel is added, and never in the list', async () => {

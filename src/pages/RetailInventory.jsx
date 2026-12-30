@@ -158,7 +158,8 @@ function RetailInventoryBoard() {
         {tab === 'shelves' && <RetailShelves catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} canProducts={canProducts} />}
         {tab === 'suppliers' && <RetailSuppliers query={suppliers} canManage={canManage} />}
         {tab === 'orders' && (
-          <RetailPurchaseOrders query={orders} suppliers={suppliers} catalogue={catalogue} adminView={adminView} canManage={canManage} />
+            <RetailPurchaseOrders query={orders} suppliers={suppliers} catalogue={catalogue} adminView={adminView}
+              canManage={canManage} canScan={transfers} />
         )}
         {tab === 'counts' && (
           <RetailStockCounts query={counts} names={names} canManage={canManage}

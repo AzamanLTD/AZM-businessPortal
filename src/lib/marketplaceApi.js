@@ -696,27 +696,28 @@ export const transitOpsApi = {
 export const cargoApi = {
   limits: () => request('/api/business-os/transit/parcel-limits'),
   saveLimits: (data) => request('/api/business-os/transit/parcel-limits', { method: 'PUT', body: JSON.stringify(data) }),
-  declineRequest: (id, reason) => request(`/api/business-os/transit/parcel-requests/${encodeURIComponent(id)}/decline`, {
-    method: 'POST', body: JSON.stringify({ reason }),
+  declineRequest: (id, reason, at) => request(`/api/business-os/transit/parcel-requests/${encodeURIComponent(id)}/decline`, {
+    ...atWorkplace(at), method: 'POST', body: JSON.stringify({ reason }),
   }),
-  requests: (tripId, cursor) => {
+  requests: (tripId, cursor, at) => {
     const params = new URLSearchParams();
     if (tripId) params.set('tripId', tripId);
     if (cursor) params.set('cursor', cursor);
-    return request('/api/business-os/transit/parcel-requests' + (params.size ? `?${params}` : ''));
+    return request('/api/business-os/transit/parcel-requests' + (params.size ? `?${params}` : ''), atWorkplace(at));
   },
   list: (params = {}, businessId) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business-os/transit/cargo${qs ? `?${qs}` : ''}`, atWorkplace(businessId));
   },
-  create: (data) => request('/api/business-os/transit/cargo', { method: 'POST', body: JSON.stringify(data) }),
-  setPrice: (id, priceGhs) => request(`/api/business-os/transit/cargo/${id}`, { method: 'PATCH', body: JSON.stringify({ priceGhs }) }),
+  create: (data, at) => request('/api/business-os/transit/cargo', { ...atWorkplace(at), method: 'POST', body: JSON.stringify(data) }),
+  setPrice: (id, priceGhs, at, { expectedTripId, expectedUpdatedAt }) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}`, {
+    ...atWorkplace(at), method: 'PATCH', body: JSON.stringify({ priceGhs, expectedTripId, expectedUpdatedAt }),
+  }),
   openParcel: (id, at, signal) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}`, { ...atWorkplace(at), cache: 'no-store', signal }),
   updateStatus: (id, status, reason, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/status`, { ...atWorkplace(at), method: 'PATCH', body: JSON.stringify({ status, reason, ...review }) }),
   handOver: (id, code, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/handover`, { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ code, ...review }) }),
   renewCode: (id, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/code`, { ...atWorkplace(at), method: 'POST', body: JSON.stringify(review ?? {}) }),
   moveToTrip: (parcelIds, tripId, at, review) => request('/api/business-os/transit/cargo/move', { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ ...review, parcelIds, tripId }) }),
-  remove: (id) => request(`/api/business-os/transit/cargo/${id}`, { method: 'DELETE' }),
   reassign: (data, businessId) => workplaceRequest(request, businessId)('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),
 
   // Module 05: Proof of Delivery
