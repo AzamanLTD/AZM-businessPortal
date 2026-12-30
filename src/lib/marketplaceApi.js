@@ -785,6 +785,12 @@ function buildRetailApi(request) {
       return request(`/api/business-os/retail/stock-movements${qs ? `?${qs}` : ''}`);
     },
 
+    stockOverview: ({ q, cursor }) => {
+      const params = new URLSearchParams({ q, limit: '25' });
+      if (cursor) params.set('cursor', cursor);
+      return request('/api/business-os/retail/stock-overview?' + params.toString());
+    },
+
     // Units set aside for orders awaiting handover: { items: [{ id, stockQty, reservedQty }] }
     reservedStock: () => request('/api/business-os/retail/reserved-stock'),
 

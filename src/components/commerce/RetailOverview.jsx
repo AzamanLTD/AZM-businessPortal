@@ -4,8 +4,7 @@
  *
  * Low stock is the server's own list (GET /retail/low-stock): every active
  * product whose stock is tracked and at or below its alert level, 5 when none
- * is set. A product that has never had a stock figure entered is tracked at 0
- * (that is the column's default), so it appears here until its stock is set.
+ * is set. The server excludes products with no tracked quantity.
  */
 import { CheckCircle2 } from '@/components/icons';
 
@@ -13,10 +12,11 @@ import { Card, Empty, Skel } from '@/components/instrument';
 import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
+import RetailAvailability from './RetailAvailability';
 import RetailProductTable from './RetailProductTable';
 import { asList, incomingByProduct, replenishmentHint } from './retailModel';
 
-export default function RetailOverview({ orders, lowStock, catalogue, reserved, adminView, canEdit }) {
+export default function RetailOverview({ allowLookup, orders, lowStock, catalogue, reserved, adminView, canEdit }) {
   const incoming = orders?.isSuccess && !orders.isFetching && !lowStock.isFetching
     ? incomingByProduct(orders.data) : null;
   const items = asList(lowStock.data?.items);
@@ -36,7 +36,7 @@ export default function RetailOverview({ orders, lowStock, catalogue, reserved, 
     );
   } else {
     body = (
-      <Rows name="Low stock" testId="retail-low-stock" dots={false} head={['Product', 'On hand', 'Set aside']}>
+      <Rows name="Low stock" testId="retail-low-stock" dots={false} head={['Product', 'Available', 'Set aside']}>
         {items.map((item) => (
           <Row key={item.id}>
             <Who name={item.name} detail={<>
@@ -53,11 +53,12 @@ export default function RetailOverview({ orders, lowStock, catalogue, reserved, 
 
   return (
     <>
+      {allowLookup && <RetailAvailability />}
       <section className="i-section" aria-label="Low stock">
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Low stock</h2>
-            <p className="i-section__lede">Products at or below their alert level. A product with no stock figure entered counts as 0 on hand until you set it. Set aside is held for orders not yet handed over, and is already taken off the figure on hand.</p>
+            <p className="i-section__lede">Only tracked products at or below their alert level appear here. Available units already exclude orders set aside for handover.</p>
           </div>
         </div>
         {body}
