@@ -115,7 +115,7 @@ export function hotelStandIn(q, who) {
       requiredPermission: keys.length === 1 ? keys[0] : keys,
     },
   });
-  const gate = (keys, fn) => (m, body, url) => (holds(...keys) ? fn(m, body, url) : denied(keys));
+  const gate = (keys, fn) => (m, body, url, headers) => (holds(...keys) ? fn(m, body, url, headers) : denied(keys));
   // services/businessActor.resolveBusinessActor: the owner, or an ACTIVE employee holding
   // one of `keys` (any right at all when none given). It ignores admin scope, so an admin
   // (who owns nothing and is nobody's employee) is never an actor.
@@ -267,6 +267,7 @@ export function hotelStandIn(q, who) {
   // dinner the guest ordered to the room, and the minibar.
   const folioOn = !(q && q.has('folio-off'));
   const bills = {};
+  const roomReceipts = new Map();
   const money = (n) => (Math.round(n * 100) / 100).toFixed(2);
   const billLine = (id, name, total, o = {}) => ({
     id, name, quantity: o.quantity ?? 1, unitPriceGhs: money(total / (o.quantity ?? 1)), lineTotalGhs: money(total),
@@ -294,6 +295,8 @@ export function hotelStandIn(q, who) {
       reservationId: s.id, reservationStatus: s.status,
       room: room ? { id: room.id, roomNumber: room.roomNumber, floor: room.floor } : null,
       label: room ? `Room ${room.roomNumber}` : 'Your room', enabled: folioOn,
+      businessProfileId: BIZ, reviewedCash: true, reviewedCharges: true,
+      canOpenBill: !b && s.status === 'CHECKED_IN' && Boolean(room),
     };
     if (!b) return { ...base, status: 'NONE', tabId: null, items: [], totals: null, settled: false };
     const sub = b.items.reduce((t, i) => t + Number(i.lineTotalGhs), 0);
@@ -941,6 +944,39 @@ export function hotelStandIn(q, who) {
     route('GET', new RegExp(`^${OPS}/stays/([^/]+)/bill$`), 'room-bill', gate(['hotel.folio.view'], (m) => {
       const s = folioStay(m[1]);
       return s ? ok({ success: true, data: billView(s) }) : notThisStay;
+    })),
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/open$`), 'room-bill-open', gate(['hotel.folio.post'], (m, body) => {
+      if (!holds('hotel.folio.view')) return denied(['hotel.folio.view']);
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      if (body.roomId !== s.serviceItemId || !openBill(s)) return notCheckedIn;
+      return ok({ success: true, data: billView(s) });
+    })),
+    // The reviewed route returns only line identity. The client must read back the bill.
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/charges/reviewed$`), 'room-bill-charge', gate(['hotel.folio.post'], (m, body, url, headers) => {
+      if (!holds('hotel.folio.view')) return denied(['hotel.folio.view']);
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const h = new Headers(headers);
+      const key = h.get('Idempotency-Key');
+      if (h.get('x-azaman-business') !== BIZ || !key) return invalid('The workplace and request key are required.');
+      const fingerprint = JSON.stringify([s.id, body]);
+      const prior = roomReceipts.get(key);
+      if (prior) return prior.fingerprint === fingerprint ? prior.answer : invalid('The request changed.');
+      const b = bills[s.id];
+      if (!b || b.status !== 'OPEN' || s.status !== 'CHECKED_IN' || s.serviceItemId !== body.expectedRoomId
+          || b.tabId !== body.expectedTabId || body.expectedTotalGhs !== (b.items.length ? billView(s).totals.totalGhs : null)
+          || JSON.stringify(body.expectedItemIds) !== JSON.stringify(b.items.map((i) => i.id).sort())) return billClosed;
+      if (!body.name || !/^\d{1,9}\.\d{2}$/.test(body.priceGhs) || !Number.isInteger(body.quantity)
+          || body.quantity < 1 || body.quantity > 99) return invalid('Check the charge.');
+      const itemId = `rb-${++lineSeq}`;
+      b.items.push(billLine(itemId, body.name, Number(body.priceGhs) * body.quantity, { quantity: body.quantity }));
+      const charge = { reservationId: s.id, roomId: s.serviceItemId, tabId: b.tabId, itemId };
+      const answer = { status: 201, body: { success: true, charge } };
+      roomReceipts.set(key, { fingerprint, answer });
+      return answer;
     })),
     // POST .../charges { name, priceGhs (exact cedis, a string) | productId, quantity 1-99 } — hotel.folio.post; 201 { success, data: bill }
     route('POST', new RegExp(`^${OPS}/stays/([^/]+)/charges$`), 'room-bill-charge', gate(['hotel.folio.post'], (m, body) => {

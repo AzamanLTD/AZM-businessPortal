@@ -13,12 +13,13 @@
  *     brought for the app.
  * Checkout waits until the bill is paid; the server refuses it otherwise.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, Plus, ReceiptText, Utensils } from '@/components/icons';
 
 import { Button, Dialog, Failed, Input, Select, Skel, Tag } from '@/components/instrument';
-import { marketplaceApi, roomBillApi } from '@/lib/marketplaceApi';
+import { marketplaceApi, roomBillApiFor } from '@/lib/marketplaceApi';
+import { canOpenRoomBill, chargeReview, submitRoomCharge } from '@/lib/roomCharge';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { openTabsFrom } from '@/lib/counterModel';
@@ -37,8 +38,18 @@ const newKey = () => `room-cash-${Date.now()}-${Math.random().toString(36).slice
 export default function RoomBillDialog({ businessId, scope, stay, can, onClose, onChanged, guestName }) {
   const open = Boolean(stay);
   const queryClient = useQueryClient();
+  const roomBillApi = useMemo(() => roomBillApiFor(businessId), [businessId]);
+  const context = JSON.stringify([scope, businessId, stay?.id, stay?.room?.id, stay?.status]);
+  const access = useRef(null);
+  useLayoutEffect(() => {
+    access.current = can.view && can.post ? context : null;
+    return () => { access.current = null; };
+  }, [context, can.view, can.post]);
+  const allowed = () => access.current === context;
   const [mode, setMode] = useState(null); // null | 'charge' | 'table' | 'cash'
   const [charge, setCharge] = useState({ name: '', amount: '', quantity: '1' });
+  const [unconfirmed, setUnconfirmed] = useState(null);
+  const submitting = useRef(false);
   const [tableId, setTableId] = useState('');
   const [cash, setCash] = useState('');
   // One key per cash settle: a retry after a lost answer is the same settle.
@@ -62,8 +73,8 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
     retry: false,
   });
 
-  const reset = () => { setReview(null); setMode(null); setCharge({ name: '', amount: '', quantity: '1' }); setTableId(''); setCash(''); };
-  const close = () => { reset(); onClose(); };
+  const reset = () => { setReview(null); setMode(null); setCharge({ name: '', amount: '', quantity: '1' }); setTableId(''); setCash(''); setUnconfirmed(null); };
+  const close = () => { access.current = null; reset(); onClose(); };
   const changed = (answer, message) => {
     const next = readRoomBill(answer);
     if (next) queryClient.setQueryData(key, next);
@@ -74,11 +85,43 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
   };
   const refused = (fallback) => (error) => toast.stop(error.message || fallback);
 
+  const freshReview = chargeReview(bill, stay, businessId);
+  const mayOpen = canOpenRoomBill(bill, stay, businessId);
+  const refreshBill = () => queryClient.invalidateQueries({ queryKey: key, exact: true });
+  const openMut = useMutation({
+    ...SEND_NOW,
+    retry: false,
+    mutationFn: async () => {
+      if (!allowed() || !mayOpen) throw new Error('Check the room and stay again.');
+      const answer = await roomBillApi.open(stay.id, stay.room.id);
+      if (!chargeReview(readRoomBill(answer), stay, businessId)) throw new Error('The room bill could not be confirmed.');
+      return answer;
+    },
+    onSuccess: (answer) => { if (allowed()) changed(answer, 'Room bill opened'); },
+    onError: (error) => {
+      if (!allowed()) return;
+      toast.stop(error.message || 'Check the bill before opening it again.');
+      refreshBill();
+    },
+  });
   const chargeMut = useMutation({
     ...SEND_NOW,
-    mutationFn: (body) => roomBillApi.charge(stay.id, body),
-    onSuccess: (a) => changed(a, 'Charged to the room'),
-    onError: refused('The charge was refused.'),
+    retry: false,
+    mutationFn: (attempt) => submitRoomCharge({ api: roomBillApi, stay, businessId, allowed, attempt }),
+    onSuccess: (answer) => { if (allowed()) changed(answer, 'Charged to the room'); },
+    onError: (error, attempt) => {
+      if (!allowed()) return;
+      const refused = error?.code !== 'IDEMPOTENCY_IN_PROGRESS' && [400, 401, 403, 404, 409, 422].includes(error?.statusCode);
+      if (attempt.sent && ![401, 403, 404].includes(error?.statusCode) && (!refused || attempt.itemId)) {
+        setUnconfirmed(attempt);
+        toast.stop('Charge not confirmed. Check this charge before adding another.');
+      } else {
+        toast.stop(error?.message || 'Check the bill before trying again.');
+        reset();
+      }
+      refreshBill();
+    },
+    onSettled: () => { submitting.current = false; },
   });
   const tableMut = useMutation({
     ...SEND_NOW,
@@ -127,6 +170,18 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
   });
 
   const chargeCheck = useMemo(() => (mode === 'charge' ? chargeBody(charge) : null), [mode, charge]);
+  const sameReview = Boolean(freshReview && JSON.stringify(review) === JSON.stringify(freshReview));
+  const chargeReady = can.view && can.post && !billQuery.isFetching && !billQuery.isError && !chargeMut.isPending
+    && (unconfirmed ? unconfirmed.context === context : Boolean(chargeCheck?.body && sameReview));
+  function postCharge(event) {
+    event.preventDefault();
+    if (!chargeReady || !allowed() || submitting.current) return;
+    const attempt = unconfirmed || {
+      context, body: { ...chargeCheck.body, ...review }, key: 'room-charge-' + crypto.randomUUID(),
+    };
+    submitting.current = true;
+    chargeMut.mutate(attempt);
+  }
   const cashCheck = useMemo(
     () => {
       if (mode !== 'cash') return null;
@@ -198,17 +253,19 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
                 </div>
               )}
 
-              {mode === 'charge' && (
-                <form onSubmit={(e) => { e.preventDefault(); if (chargeCheck?.body) chargeMut.mutate(chargeCheck.body); }} style={COL} data-testid="room-bill-charge-form">
-                  <Input label="Charge for" placeholder="e.g. Minibar, laundry" value={charge.name} onChange={(e) => setCharge((c) => ({ ...c, name: e.target.value }))} />
+              {mode === 'charge' && can.post && (
+                <form onSubmit={postCharge} style={COL} data-testid="room-bill-charge-form">
+                  <Input label="Charge for" placeholder="e.g. Minibar, laundry" maxLength={200} disabled={Boolean(unconfirmed) || chargeMut.isPending} value={charge.name} onChange={(e) => setCharge((c) => ({ ...c, name: e.target.value }))} />
                   <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12 }}>
-                    <Input label="Amount (GH₵)" inputMode="decimal" value={charge.amount} onChange={(e) => setCharge((c) => ({ ...c, amount: e.target.value }))}
+                    <Input label="Amount (GH₵)" inputMode="decimal" disabled={Boolean(unconfirmed) || chargeMut.isPending} value={charge.amount} onChange={(e) => setCharge((c) => ({ ...c, amount: e.target.value }))}
                       hint={charge.amount.trim() && chargeCheck?.error ? chargeCheck.error : 'Each, in cedis.'} aria-invalid={Boolean(charge.amount.trim() && chargeCheck?.error)} />
-                    <Input label="Quantity" type="number" min={1} max={99} value={charge.quantity} onChange={(e) => setCharge((c) => ({ ...c, quantity: e.target.value }))} />
+                    <Input label="Quantity" type="number" min={1} max={99} disabled={Boolean(unconfirmed) || chargeMut.isPending} value={charge.quantity} onChange={(e) => setCharge((c) => ({ ...c, quantity: e.target.value }))} />
                   </div>
+                  {unconfirmed ? <p className="i-small" role="alert">This charge may already be on the bill. Check it before adding another.</p>
+                    : !sameReview && <p className="i-small" role="alert">The bill changed. Cancel and review the current charges.</p>}
                   <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
-                    <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
-                    <Button type="submit" variant="primary" busy={chargeMut.isPending} disabled={!chargeCheck?.body}>Charge to the room</Button>
+                    <Button type="button" variant="ghost" disabled={chargeMut.isPending} onClick={reset}>{unconfirmed ? 'Return to bill' : 'Cancel'}</Button>
+                    <Button type="submit" variant="primary" busy={chargeMut.isPending} disabled={!chargeReady}>{unconfirmed ? (unconfirmed.itemId ? 'Check posted charge' : 'Retry same charge') : 'Charge to the room'}</Button>
                   </div>
                 </form>
               )}
@@ -248,8 +305,10 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
                 <div style={ACTIONS} data-testid="room-bill-actions">
                   {can.post && bill.enabled && (isOpen || bill.status === 'NONE') && (
                     <>
-                      <Button size="sm" icon={Plus} onClick={() => setMode('charge')}>Charge to the room</Button>
-                      <Button size="sm" variant="ghost" icon={Utensils} onClick={() => setMode('table')}>Charge a table</Button>
+                      {mayOpen ? <Button size="sm" icon={Plus} busy={openMut.isPending} disabled={billQuery.isFetching || billQuery.isError} onClick={() => openMut.mutate()}>Open room bill</Button>
+                        : <Button size="sm" icon={Plus} disabled={!freshReview || billQuery.isError || billQuery.isFetching} onClick={() => { setReview(freshReview); setMode('charge'); }}>Charge to the room</Button>}
+                      <Button size="sm" variant="ghost" icon={Utensils} disabled={openMut.isPending} onClick={() => setMode('table')}>Charge a table</Button>
+                      {!mayOpen && !freshReview && <p className="i-small">Check the room and current bill before adding a charge.</p>}
                     </>
                   )}
                   {can.settle && isOpen && hasLines && (

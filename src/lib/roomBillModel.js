@@ -20,6 +20,11 @@ export function readRoomBill(answer) {
   if (!b || typeof b !== 'object' || typeof b.status !== 'string') return null;
   const totals = b.totals && typeof b.totals === 'object' ? b.totals : null;
   return {
+    businessProfileId: b.businessProfileId,
+    canOpenBill: b.canOpenBill === true,
+    reviewedCharges: answer.success === true && b.reviewedCharges === true && b.reviewedCash === true
+      && b.settled === false && Array.isArray(b.items) && b.items.every((i) =>
+        typeof i?.name === 'string' && i.name.trim() && Number.isSafeInteger(i.quantity) && i.quantity > 0),
     reservationId: b.reservationId,
     reservationStatus: b.reservationStatus,
     roomId: b.room?.id,
@@ -36,11 +41,13 @@ export function readRoomBill(answer) {
       id: String(i.id),
       name: i.name || 'Item',
       quantity: Number(i.quantity) || 1,
+      unitPriceGhs: i.unitPriceGhs ?? null,
       lineTotalGhs: i.lineTotalGhs ?? null,
       orderedBy: i.orderedBy || null,
       postedByHotel: i.postedByHotel === true,
     })) : [],
     subtotalGhs: totals ? totals.subtotalGhs ?? null : null,
+    taxTotalGhs: totals?.taxTotalGhs ?? null,
     taxGhs: totals && totals.taxTotalGhs != null && Number(totals.taxTotalGhs) > 0 ? totals.taxTotalGhs : null,
     totalGhs: totals ? totals.totalGhs ?? null : null,
     totalsKnown: Boolean(totals),
@@ -67,12 +74,13 @@ export const lineSource = (line) => (line.orderedBy ? `Room service · ${line.or
 export function chargeBody({ name, amount, quantity = '1' }) {
   const n = String(name ?? '').trim();
   if (!n) return { error: 'Say what the charge is for.' };
+  if (n.length > 200 || /[\x00-\x1f]/.test(n)) return { error: 'Use up to 200 characters on one line.' };
   const a = String(amount ?? '').trim();
   if (!/^\d{1,9}(\.\d{1,2})?$/.test(a) || !/[1-9]/.test(a)) return { error: 'An amount in cedis, like 25 or 25.50.' };
   const q = Number(String(quantity ?? '1').trim());
   if (!Number.isInteger(q) || q < 1 || q > 99) return { error: 'A quantity from 1 to 99.' };
   const priceGhs = a.includes('.') ? a.padEnd(a.indexOf('.') + 3, '0') : `${a}.00`;
-  return { body: { name: n.slice(0, 200), priceGhs, quantity: q } };
+  return { body: { name: n, priceGhs: priceGhs.replace(/^0+(?=\d)/, ''), quantity: q } };
 }
 
 /**

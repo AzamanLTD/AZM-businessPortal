@@ -484,15 +484,20 @@ export const hotelOpsApi = buildHotelOpsApi((...args) => request(...args));
 //   bill: hotel.folio.view · charges / chargeTable: hotel.folio.post ·
 //   finalize / settleCash: hotel.folio.settle
 const stayPath = (reservationId) => `/api/business-os/hotel/stays/${encodeURIComponent(reservationId)}`;
-export const roomBillApi = {
-  get: (reservationId) => request(`${stayPath(reservationId)}/bill`),
-  // { name, priceGhs } (an exact cedi amount as a string) or { productId }, and quantity
-  charge: (reservationId, body) => request(`${stayPath(reservationId)}/charges`, { method: 'POST', body: JSON.stringify(body) }),
-  chargeTable: (reservationId, tabId) => request(`${stayPath(reservationId)}/charge-table`, { method: 'POST', body: JSON.stringify({ tabId }) }),
-  finalize: (reservationId) => request(`${stayPath(reservationId)}/finalize`, { method: 'POST', body: JSON.stringify({}) }),
-  // { cashReceived, tipAmount?, idempotencyKey }
-  settleCash: (reservationId, body) => request(`${stayPath(reservationId)}/settle-cash`, { method: 'POST', body: JSON.stringify(body) }),
-};
+export function roomBillApiFor(businessId) {
+  const send = workplaceRequest(request, businessId);
+  const post = (id, action, body, headers) => send(`${stayPath(id)}/${action}`, {
+    method: 'POST', body: JSON.stringify(body), headers,
+  });
+  return {
+    get: (id) => send(`${stayPath(id)}/bill`),
+    open: (id, roomId) => post(id, 'open', { roomId }),
+    charge: (id, body, key) => post(id, 'charges/reviewed', body, { 'Idempotency-Key': key }),
+    chargeTable: (id, tabId) => post(id, 'charge-table', { tabId }),
+    finalize: (id) => post(id, 'finalize', {}),
+    settleCash: (id, body) => post(id, 'settle-cash', body),
+  };
+}
 
 export const restaurantOpsApi = {
   // Kitchen Display System

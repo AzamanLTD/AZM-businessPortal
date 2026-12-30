@@ -49,6 +49,7 @@ function startServer(search = '', intercept) {
     const request = {
       method: (init.method || 'GET').toUpperCase(),
       path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''),
+      headers: new Headers(init.headers),
       body: init.body ? JSON.parse(init.body) : undefined,
     };
     sent.push(request);
@@ -428,6 +429,72 @@ describe('front desk handoffs', () => {
 describe('room bill', () => {
   const room205 = () => screen.getAllByTestId('house-row').find((row) => within(row).queryByText('akosua.asante'));
 
+  async function enterCharge(intercept, empty = false) {
+    mount(<HotelFrontDesk />, startServer('', intercept));
+    await screen.findByText('kojo.appiah');
+    const room = empty ? screen.getAllByTestId('house-row').find((row) => within(row).queryByText(/^Room 302 ·/)) : room205();
+    fireEvent.click(within(room).getByTestId('room-bill-open'));
+    if (empty) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Open room bill' }));
+      await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Room bill opened'));
+      expect(asked('POST', /\/charges/)).toHaveLength(0);
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Charge to the room' }));
+    fireEvent.change(screen.getByLabelText('Charge for'), { target: { value: 'Laundry' } });
+    fireEvent.change(screen.getByLabelText('Amount (GH₵)'), { target: { value: '30.5' } });
+    fireEvent.click(within(screen.getByTestId('room-bill-charge-form')).getByRole('button', { name: 'Charge to the room' }));
+  }
+
+  it('opens the checked-in room separately and uses a null reviewed total for the first charge', async () => {
+    await enterCharge(undefined, true);
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Charged to the room'));
+    const opening = asked('POST', /\/open$/)[0];
+    expect(opening.body.roomId).toBeTruthy();
+    expect(asked('POST', /\/charges\/reviewed$/)[0].body).toMatchObject({
+      expectedRoomId: opening.body.roomId, expectedItemIds: [], expectedTotalGhs: null,
+    });
+  });
+
+  it('replays only the original key and body when a server-confirmed post loses its reply', async () => {
+    let lost = false;
+    await enterCharge(async (req, next) => {
+      const response = await next();
+      if (req.path.endsWith('/charges/reviewed') && !lost) {
+        lost = true;
+        throw new Error('Disconnected');
+      }
+      return response;
+    });
+    const retry = await screen.findByRole('button', { name: 'Retry same charge' });
+    expect(screen.getByLabelText('Charge for').disabled).toBe(true);
+    expect(toast.go).not.toHaveBeenCalledWith('Charged to the room');
+    await waitFor(() => expect(retry.disabled).toBe(false));
+    fireEvent.click(retry);
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Charged to the room'));
+    const posts = asked('POST', /\/charges\/reviewed$/);
+    expect(posts).toHaveLength(2);
+    expect(posts[0].headers.get('Idempotency-Key')).toBe(posts[1].headers.get('Idempotency-Key'));
+    expect(posts[0].body).toEqual(posts[1].body);
+    expect(screen.getAllByTestId('room-bill-line')).toHaveLength(4);
+  });
+
+  it('rechecks a mismatched posted amount by reading without sending another charge', async () => {
+    let reads = 0;
+    await enterCharge(async (req, next) => {
+      const response = await next();
+      if (!req.path.endsWith('/bill') || ++reads !== 3) return response;
+      const json = await response.json();
+      json.data.items.at(-1).lineTotalGhs = '3.05';
+      return Response.json(json);
+    });
+    const check = await screen.findByRole('button', { name: 'Check posted charge' });
+    expect(toast.go).not.toHaveBeenCalledWith('Charged to the room');
+    await waitFor(() => expect(check.disabled).toBe(false));
+    fireEvent.click(check);
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Charged to the room'));
+    expect(asked('POST', /\/charges/)).toHaveLength(1);
+  });
+
   it('shows the bill of a stay in the house, line by line, in cedis', async () => {
     mount(<HotelFrontDesk />, startServer());
     await screen.findByText('kojo.appiah');
@@ -452,10 +519,18 @@ describe('room bill', () => {
     fireEvent.change(screen.getByLabelText('Amount (GH₵)'), { target: { value: '30.5' } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     fireEvent.click(within(screen.getByTestId('room-bill-charge-form')).getByRole('button', { name: 'Charge to the room' }));
-    await waitFor(() => expect(asked('POST', /\/charges$/)).toHaveLength(1));
-    expect(asked('POST', /\/charges$/)[0].body).toEqual({ name: 'Laundry', priceGhs: '30.50', quantity: 2 });
+    await waitFor(() => expect(asked('POST', /\/charges\/reviewed$/)).toHaveLength(1));
+    const posted = asked('POST', /\/charges\/reviewed$/)[0];
+    expect(asked('POST', /\/charges$/)).toHaveLength(0);
+    expect(posted.headers.get('Idempotency-Key')).toMatch(/^room-charge-[\w-]+$/);
+    expect(posted.headers.get('x-azaman-business')).toBeTruthy();
+    expect(posted.body).toEqual({ name: 'Laundry', priceGhs: '30.50', quantity: 2,
+      expectedRoomId: expect.stringMatching(/000000000011$/), expectedTabId: 'tab-room-205',
+      expectedItemIds: ['rb-1', 'rb-2', 'rb-3'], expectedTotalGhs: '7715.00' });
     await waitFor(() => expect(screen.getAllByTestId('room-bill-line')).toHaveLength(4));
     expect(screen.getByTestId('room-bill-total').textContent).toMatch(/GH₵ 7,776\.00/);
+    expect(asked('GET', /\/bill$/)).toHaveLength(3);
+    expect(toast.go).toHaveBeenCalledWith('Charged to the room');
 
     fireEvent.click(screen.getByRole('button', { name: 'Bring the bill' }));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('The bill is brought: the guests can pay it in the app'));
