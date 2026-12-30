@@ -759,7 +759,8 @@ function buildRetailApi(request) {
     deleteSupplier: (id) => request(`/api/business-os/retail/suppliers/${id}`, { method: 'DELETE' }),
 
     // Purchase Orders
-    listPurchaseOrders: () => request('/api/business-os/retail/purchase-orders'),
+    listPurchaseOrders: ({ openBefore } = {}) => request('/api/business-os/retail/purchase-orders'
+      + (openBefore ? `?${new URLSearchParams({ openBefore })}` : '')),
     createPurchaseOrder: (data) => request('/api/business-os/retail/purchase-orders', { method: 'POST', body: JSON.stringify(data) }),
     updatePurchaseOrder: (id, data) => request(`/api/business-os/retail/purchase-orders/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
 
