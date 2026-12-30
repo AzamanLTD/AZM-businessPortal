@@ -307,7 +307,7 @@ export function registerOrdersTests() {
           fireEvent.click(screen.getByLabelText(/Swift/));
           fireEvent.click(screen.getByText('Save choice'));
           await screen.findByText(/delivery choice was not confirmed/);
-          expect(save).toHaveBeenCalledWith('s2', rider, house);
+          expect(save).toHaveBeenCalledWith('s2', rider, house, null, 'biz-1');
           fireEvent.click(screen.getByText('Reload order'));
           fireEvent.click(await screen.findByLabelText(/Swift/));
           fireEvent.click(screen.getByText('Save choice'));
@@ -333,7 +333,7 @@ export function registerOrdersTests() {
           expect(screen.queryByLabelText('Store delivery')).toBeNull();
           fireEvent.click(screen.getByText('Save choice'));
           await screen.findByText('Delivery changed.');
-          expect(save).toHaveBeenCalledWith('s2', rider, null);
+          expect(save).toHaveBeenCalledWith('s2', rider, null, null, 'biz-1');
           fireEvent.click(screen.getByText('Reload order'));
           await screen.findByText(/No delivery services are enabled/);
           expect(screen.queryByText('Save choice')).toBeNull();
@@ -365,7 +365,7 @@ export function registerOrdersTests() {
           expect(stages()).toEqual([{ stage: 'PACKED' }]);
           fireEvent.click(confirm);
           await screen.findByText('Out for delivery');
-          expect(stages()).toEqual([{ stage: 'PACKED' }, { stage: 'OUT_FOR_DELIVERY', expectedCourier: null }]);
+          expect(stages()).toEqual([{ stage: 'PACKED' }, { stage: 'OUT_FOR_DELIVERY', expectedCourier: null, expectedDeliveryFeeVersion: null }]);
           expect(within(await tile('s2')).queryByText('Choose delivery service')).toBeNull();
         } finally { load.mockRestore(); }
       });
@@ -390,7 +390,7 @@ export function registerOrdersTests() {
           // The stand-in returned an order without the courier we confirmed.
           const reload = await screen.findByText('Reload order');
           expect(sent.filter(row => row.url.includes('/s2/stage')).at(-1).body)
-            .toEqual({ stage: 'OUT_FOR_DELIVERY', expectedCourier: swift });
+            .toEqual({ stage: 'OUT_FOR_DELIVERY', expectedCourier: swift, expectedDeliveryFeeVersion: null });
           expect(screen.queryByText('Confirm dispatch')).toBeNull();
           fireEvent.click(reload);
           await screen.findByText(/Choose an available delivery service/);

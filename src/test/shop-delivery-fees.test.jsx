@@ -65,6 +65,25 @@ describe('Separate rider fees', () => {
     expect(modal.getByText(/12\.50 · Swift/)).toBeTruthy();
   });
 
+  it('rejects a different QR locally and refuses a receipt for another order', async () => {
+    const card = await tile({ order: { stage: 'OUT_FOR_DELIVERY', nextStages: [] } });
+    const send = vi.spyOn(api.shopOrders, 'handOver').mockResolvedValue({
+      success: true, order: { id: 'wrong', stage: 'HANDED_OVER' },
+    });
+    fireEvent.click(card.getByText('Hand over'));
+    const modal = within(await screen.findByRole('dialog'));
+    const input = modal.getByTestId('handover-code');
+    fireEvent.click(modal.getByTestId('handover-collected'));
+    fireEvent.change(input, { target: { value: 'azaman-pickup:v1:other:246810' } });
+    const button = modal.getByRole('button', { name: 'Hand over' });
+    expect(button).toBeDisabled();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '246810' } });
+    fireEvent.click(button);
+    await modal.findByText(/Handover was not confirmed/);
+    expect(send).toHaveBeenCalledWith('s2', '246810', true, 'biz-1');
+  });
+
   it('requires acceptance against the same service and dispatch before quoted handover', () => {
     const accepted = { ...delivery, deliveryFee: fee('ACCEPTED') };
     expect(dispatchAllowed(accepted)).toBe(true);
@@ -87,6 +106,24 @@ describe('Separate rider fees', () => {
     expect(screen.getByText(/Changing service cancels this offer/)).toBeTruthy();
     fireEvent.click(screen.getByText('Save choice'));
     expect(await screen.findByText(/delivery choice was not confirmed/)).toBeTruthy();
+    expect(api.shopOrders.chooseCourier).toHaveBeenCalledWith('s2', house, rider, 3, 'biz-1');
+  });
+
+  it('binds dispatch to the workplace and the fee in the detailed review', async () => {
+    const card = await tile({ fresh: { deliveryFee: fee('ACCEPTED', { version: 7 }) } });
+    const send = vi.spyOn(api.shopOrders, 'moveStage').mockRejectedValue(new Error('Fee changed'));
+    fireEvent.click(card.getByText('Send out'));
+    fireEvent.click(await screen.findByText('Confirm dispatch'));
+    await screen.findByText('Reload order');
+    expect(send).toHaveBeenCalledWith('s2', 'OUT_FOR_DELIVERY', rider, 7, 'biz-1');
+    expect(screen.queryByText('Confirm dispatch')).toBeNull();
+  });
+
+  it('cannot cancel a fee when the detailed review omits the version', async () => {
+    const card = await tile({ fresh: { deliveryFee: fee('PENDING', { version: null }) } });
+    fireEvent.click(card.getByText('Change delivery service'));
+    await screen.findByText(/Delivery choices are unavailable/);
+    expect(screen.queryByText('Save choice')).toBeNull();
   });
 
   it('sends the fresh version and exact rider amount and closes only after server confirmation', async () => {
