@@ -111,7 +111,8 @@ describe('supplier statements', () => {
 
   it('loads the 51st entry only on request, bound to the active business with no extra writes', async () => {
     await loadOlder(last());
-    expect(await screen.findByText('Invoice 22')).toBeVisible();
+    // A fast response can append the row before the sheet finishes opening.
+    await waitFor(() => expect(screen.getByText('Invoice 22')).toBeVisible());
     expect(screen.getByText('Bill 49')).toBeVisible();
     expect(screen.getAllByRole('listitem')).toHaveLength(51);
     expect(screen.queryByText('Load older entries')).toBeNull();

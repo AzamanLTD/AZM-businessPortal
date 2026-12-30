@@ -177,3 +177,54 @@ test('a hotel editor can review and adopt a competing gallery change', async ({ 
   await expect(page.getByLabel('Specifications')).toBeChecked();
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
 });
+
+for (const type of ['RESTAURANT', 'RETAIL', 'HOTEL', 'TRANSIT', 'FUEL']) {
+  test(`${type} welcome keeps its draft across reloads and can be disabled`, async ({ page }, testInfo) => {
+    const width = ['RESTAURANT', 'HOTEL'].includes(type) ? 390 : 1440;
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(url(type, '&fresh=1'));
+    const enabled = page.getByRole('checkbox', { name: 'Show welcome' });
+    await expect(enabled).not.toBeChecked();
+    await enabled.check();
+    const phone = page.getByRole('region', { name: 'Business welcome preview' });
+    await expect(phone).toBeVisible();
+    if (type === 'RESTAURANT') {
+      const ahead = phone.getByRole('button', { name: /^Order ahead/ });
+      await expect(ahead).toBeEnabled();
+      await page.getByLabel('Dine-in only in preview').check();
+      await expect(ahead).toBeDisabled();
+      await phone.getByRole('button', { name: /^Dine in/ }).click();
+      await expect(phone.getByText('Scan a table code')).toBeVisible();
+      await phone.getByRole('button', { name: 'Back to welcome' }).click();
+    } else if (type === 'RETAIL') {
+      await expect(phone.getByRole('button', { name: /^Collect in store/ })).toBeEnabled();
+      await expect(phone.getByRole('button', { name: /^Delivery/ })).toBeDisabled();
+    }
+    await page.getByRole('combobox', { name: 'Entrance', exact: true }).selectOption('curtain');
+    await page.getByRole('combobox', { name: 'Logo motion', exact: true }).selectOption('reveal');
+    await page.getByRole('combobox', { name: 'Customer motion', exact: true }).selectOption('still');
+    await expect(phone).toHaveAttribute('data-tier', 'still');
+    expect(await phone.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await phone.screenshot({ path: testInfo.outputPath('welcome.png'), animations: 'disabled' });
+    await phone.locator('.bw-browse').click();
+    await phone.getByRole('button', { name: 'Back to welcome' }).click();
+    await page.getByRole('button', { name: 'Save experience' }).click();
+    await expect(page.getByText(/Saved as a storefront draft/)).toBeVisible();
+    await page.goto('about:blank');
+    await page.goto(url(type));
+    await expect(enabled).toBeChecked();
+    if (type === 'RESTAURANT') {
+      await expect(page.getByLabel('Dine-in only in preview')).not.toBeChecked();
+      await expect(phone.getByRole('button', { name: /^Order ahead/ })).toBeEnabled();
+    }
+    await expect(page.getByRole('combobox', { name: 'Entrance', exact: true })).toHaveValue('curtain');
+    await expect(page.getByRole('combobox', { name: 'Logo motion', exact: true })).toHaveValue('reveal');
+    await expect(phone).toHaveAttribute('data-tier', 'full');
+    await enabled.uncheck();
+    await page.getByRole('button', { name: 'Save experience' }).click();
+    await expect(page.getByText(/Saved as a storefront draft/)).toBeVisible();
+    await page.reload();
+    await expect(enabled).not.toBeChecked();
+    await expect(phone).toHaveCount(0);
+  });
+}

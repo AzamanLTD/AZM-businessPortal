@@ -108,6 +108,7 @@ export function normalizeExperience(input, category) {
     customerContext: { enabled: bool(raw.customerContext?.enabled, true), tableNumber: context('tableNumber'), serviceMode: context('serviceMode'), passenger: context('passenger') },
     commit: { style: oneOf(raw.commit?.style, o.commits), persistentTray: o.tray && bool(raw.commit?.persistentTray, true) },
     motion: { tempo: TEMPOS.includes(raw.motion?.tempo) ? raw.motion.tempo : 'BALANCED', reducedMotionSafe: true },
+    ...(raw.welcome ? { welcome: raw.welcome } : {}),
     ...(presentation ? { presentation } : {}),
     ...(presentation && !stylingProblem(raw.styling, presentation.template) ? { styling: raw.styling } : {}),
     ...(presentation && !componentsProblem(raw.components, category) ? { components: raw.components, ...(raw.sections ? { sections: raw.sections } : {}) } : {}),
@@ -126,6 +127,8 @@ export function experienceRoutes(q, who, draft) {
     : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: storefront.manage', requiredPermission: 'storefront.manage' } });
   const pattern = /^\/api\/storefront\/me\/experience$/;
   return [
+    { verb: 'GET', pattern: /^\/api\/storefront\/biz-1\/fulfilment-options$/, feed: 'fulfilment-options',
+      answer: () => ({ status: 200, body: { success: true, options: { pickup: true, delivery: false } } }) },
     { verb: 'GET', pattern, feed: 'experience', answer: allowed(() => {
       const o = OPTIONS[category] || OPTIONS.DEFAULT;
       return { status: 200, body: { success: true, data: {
@@ -149,6 +152,15 @@ export function experienceRoutes(q, who, draft) {
         return { status: 409, body: { success: false, code: 'STOREFRONT_DRAFT_STALE', message: 'Draft was modified by another editor or is no longer available. Refresh before retrying.' } };
       }
       // Left out keeps the stored layout, null clears it, anything else must be valid.
+      if (input.welcome === undefined) {
+        input = { ...input, welcome: saved()?.welcome };
+      } else if (input.welcome !== null) {
+        const w = input.welcome;
+        if (Object.keys(w).length !== 4 || w.version !== 1 || !['signature', 'curtain'].includes(w.template)
+            || !['brand', 'logo'].includes(w.palette) || !['settle', 'reveal'].includes(w.motion)) {
+          return { status: 400, body: { success: false, code: 'INVALID_WELCOME', message: 'Invalid business welcome.' } };
+        }
+      }
       if (input.presentation) {
         const problem = presentationProblem(input.presentation, category);
         if (problem) return { status: 400, body: { success: false, code: 'INVALID_PRESENTATION', message: problem } };

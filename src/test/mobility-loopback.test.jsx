@@ -8,6 +8,7 @@ import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
 import { locations } from '@/lib/api';
+import { fuelRequestsFor } from '@/lib/fuelRequests';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import { myJourneysApi } from '@/lib/myJourneysApi';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
@@ -28,15 +29,19 @@ const DRIVER = 3;
 const COLLEAGUE = 4;
 const STATION_OWNER = 5;
 const ATTENDANT = 6;
+const CASHIER = 9;
+const RELIEF = 10;
 const step = process.env.MOBILITY_LAB === '1' ? process.env.MOBILITY_STEP : null;
 const T = 60_000;
 
 describe('journeys and station hours handed from the portal to Work', () => {
   let user;
+  let fuelMinute;
   const today = new Date().toISOString().slice(0, 10);
   const weekday = new Date().toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
 
   beforeEach(() => {
+    fuelMinute = undefined;
     invalidatePermissionCache();
     vi.clearAllMocks();
     const send = globalThis.fetch;
@@ -44,6 +49,9 @@ describe('journeys and station hours handed from the portal to Work', () => {
       if (new URL(url).origin !== ORIGIN) throw new Error('Local mobility server only');
       const headers = new Headers(options.headers);
       headers.set('x-lab-user', String(user));
+      if (fuelMinute && new URL(url).pathname.endsWith('/acknowledge')) {
+        headers.set('x-lab-fuel-minute', String(fuelMinute));
+      }
       return send(url, { ...options, headers, redirect: 'error' });
     });
   });
@@ -139,6 +147,46 @@ describe('journeys and station hours handed from the portal to Work', () => {
     expect(screen.queryByRole('link', { name: 'Edit station details and hours' })).toBeNull();
     await expect(locations.list()).rejects.toMatchObject({ statusCode: 403 });
   }, T);
+
+  it.runIf(step === 'finish' && process.env.FUEL_HANDOFF === '1')(
+    'only current station staff can act on the mobile request, and a stale queue cannot extend it',
+    async () => {
+      const queue = fuelRequestsFor(FUEL.id);
+      user = RELIEF;
+      const pending = await queue.list();
+      expect(pending).toHaveLength(1);
+      const [row] = pending;
+      expect(row).toMatchObject({
+        businessProfileId: FUEL.id, locationId: 'station-tema', station: 'Tema Road',
+        grade: 'PETROL', amountGhs: '85.50', status: 'PENDING', acknowledgedAt: null,
+      });
+      expect(Date.parse(row.expiresAt) - Date.parse(row.createdAt)).toBe(10 * 60000);
+
+      // Keep the browser at review time while the server advances. Each refusal
+      // must come from the real route, even with a slow clock on the device.
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(row.createdAt) + 1000);
+      try {
+        const forbidden = { statusCode: 403, requiredPermission: 'fuel.board.manage' };
+        user = ATTENDANT;
+        await expect(queue.list()).rejects.toMatchObject(forbidden);
+        await expect(queue.acknowledge(row)).rejects.toMatchObject(forbidden);
+
+        user = RELIEF;
+        fuelMinute = 5;
+        await expect(queue.acknowledge(row)).rejects.toMatchObject(forbidden);
+        await expect(queue.list()).rejects.toMatchObject(forbidden);
+
+        user = CASHIER;
+        expect(await queue.list()).toEqual(pending);
+        fuelMinute = 11;
+        await expect(queue.acknowledge(row)).rejects.toMatchObject({ statusCode: 409, code: 'REQUEST_CHANGED' });
+        expect(await queue.list()).toEqual([]);
+      } finally {
+        clock.mockRestore();
+      }
+      process.stdout.write('Fuel handoff verified\n');
+    }, T,
+  );
 
   it.runIf(step === 'finish')('the manager moves the duty along to completed on the Drivers page', async () => {
     open(<TransitDrivers />, MANAGER, RIDE);

@@ -35,6 +35,7 @@ import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/com
 import QueryFailed from '@/components/commerce/QueryFailed';
 import { isRefusal, SEND_NOW } from '@/lib/liveRead';
 import { useAuth } from '@/lib/AuthContext';
+import { usePermission } from '@/hooks/usePermission';
 import { BranchDialog, CancelDialog, CourierDialog, DispatchDialog, OrderProblems } from '@/components/shop/OrderTrouble';
 import { courierName, DeliveryFeeDialog, dispatchAllowed, FeeSummary, handoverAllowed } from './DeliveryFee';
 
@@ -269,11 +270,15 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
   );
 }
 
-async function saveFulfilment(change) {
-  const result = await api.saveSettings(change);
+const dineOnly = (options) => options?.pickup === false && options?.delivery === false;
+const confirmedSwitches = (result) => result?.success === true && typeof result.options?.pickup === 'boolean'
+  && typeof result.options?.delivery === 'boolean';
+
+async function saveFulfilment(change, restaurantId, canDineOnly) {
+  if (dineOnly(change) && !canDineOnly) throw new Error('Keep pickup or delivery on.');
+  const result = restaurantId ? await api.saveSettings(change, restaurantId) : await api.saveSettings(change);
   const options = result?.options;
-  if (result?.success !== true || typeof options?.pickup !== 'boolean' ||
-      typeof options?.delivery !== 'boolean' || (!options.pickup && !options.delivery)) {
+  if (!confirmedSwitches(result) || (dineOnly(options) && !dineOnly(change))) {
     throw new Error('The store did not confirm these settings. Check them before trying again.');
   }
   const requested = change.deliveryPlan;
@@ -329,7 +334,15 @@ function OrderBoard({ can, newIds, onNewOrder }) {
   const auth = useAuth();
   const mayWork = can(SHOP_RIGHTS_WORK);
   const mayQuote = mayWork && Boolean(auth?.bizProfile?.id && auth?.user?.id) && !auth?.isAdminView && !auth?.actsAsOwner;
-  const maySet = can(SHOP_SETTINGS_WORK);
+  // The board can ask for orders while grants are unknown. Editing how the
+  // outlet accepts new orders requires a current, confirmed management grant.
+  const { status, checking, hasPermission } = usePermission();
+  const business = auth?.bizProfile;
+  const maySet = Boolean(business?.id && auth?.user?.id) && !auth.isAdminView && !auth.actsAsOwner &&
+    status === 'resolved' && !checking && can(SHOP_SETTINGS_WORK) && hasPermission(SHOP_SETTINGS_WORK);
+  const restaurantId = business?.category === 'FOOD_BEVERAGE' ? business.id : null;
+  const canDineOnly = Boolean(maySet && restaurantId && business.selfServiceDineIn === true);
+  const settingsKey = ['shop-fulfilment-settings', business?.id, auth?.user?.id, canDineOnly];
   const [cancelling, setCancelling] = useState(null);
   const [dispatchFor, setDispatchFor] = useState(null);
   const [courierFor, setCourierFor] = useState(null);
@@ -342,7 +355,10 @@ function OrderBoard({ can, newIds, onNewOrder }) {
   tellPage.current = onNewOrder;
 
   const listQ = useQuery(OPEN_SHOP_ORDERS);
-  const settingsQ = useQuery({ queryKey: ['shop-fulfilment-settings'], queryFn: () => api.settings(), enabled: maySet });
+  const settingsQ = useQuery({
+    queryKey: settingsKey, queryFn: () => api.settings(business.id), enabled: maySet,
+    placeholderData: () => undefined,
+  });
   const orders = useMemo(() => listQ.data?.orders || [], [listQ.data]);
   const handoverOrder = handover && !listQ.isError && orders.find(o => o.id === handover.order.id);
   const reviewCurrent = handoverAllowed(handoverOrder) &&
@@ -403,9 +419,10 @@ function OrderBoard({ can, newIds, onNewOrder }) {
   });
 
   const saveSettings = useMutation({
-    mutationFn: saveFulfilment,
+    mutationFn: change => saveFulfilment(change, restaurantId, canDineOnly),
     onSuccess: (res, change) => {
-      qc.setQueryData(['shop-fulfilment-settings'], res);
+      qc.cancelQueries({ queryKey: settingsKey, exact: true });
+      qc.setQueryData(settingsKey, res);
       if (change.deliveryPlan) toast.success('Delivery services saved.');
     },
   });
@@ -425,8 +442,15 @@ function OrderBoard({ can, newIds, onNewOrder }) {
   };
 
   const reread = () => { qc.invalidateQueries({ queryKey: ['shop-orders'] }); qc.invalidateQueries({ queryKey: ['orders'] }); };
-  const options = settingsQ.data?.options;
-  const toggle = (key, value) => saveSettings.mutate({ [key]: value });
+  const options = !settingsQ.isError && confirmedSwitches(settingsQ.data) ? settingsQ.data.options : null;
+  const setDineOnly = () => {
+    if (canDineOnly && !saveSettings.isPending) saveSettings.mutate({ pickup: false, delivery: false });
+  };
+  const toggle = (key, value) => {
+    if (!maySet || !options || saveSettings.isPending) return;
+    if (canDineOnly && dineOnly({ ...options, [key]: value })) setDineOnly();
+    else saveSettings.mutate({ [key]: value });
+  };
 
   return (
     <>
@@ -448,12 +472,28 @@ function OrderBoard({ can, newIds, onNewOrder }) {
                   <Truck size={15} aria-hidden /> Delivery
                   <Switch checked={options.delivery} disabled={saveSettings.isPending} onChange={(v) => toggle('delivery', v)} />
                 </label>
+                {canDineOnly && !dineOnly(options) && (
+                  <Button type="button" variant="outline" style={{ minHeight: 48 }} disabled={saveSettings.isPending} onClick={setDineOnly}>
+                    Switch to dine-in only
+                  </Button>
+                )}
               </>
             )}
           </div>
         </div>
       </CardHead>
 
+      {maySet && restaurantId && dineOnly(options) && (
+        <p className="i-text" role="status" style={{ margin: '0 16px 16px' }}>
+          {canDineOnly ? 'Dine-in only.' : 'Pickup and delivery are off.'} Turn on pickup or delivery to accept orders ahead again.
+        </p>
+      )}
+      {maySet && !options && !settingsQ.isPending && (
+        <p className="i-text" style={{ margin: '0 16px 16px' }}>
+          Pickup and delivery settings could not be confirmed.{' '}
+          <Button type="button" variant="outline" disabled={settingsQ.isFetching} onClick={() => settingsQ.refetch()}>Retry settings</Button>
+        </p>
+      )}
       {maySet && saveSettings.isError && (
         <p role="alert" style={{ margin: '0 16px 16px' }}>
           {saveSettings.error?.code === 'FULFILMENT_NEEDS_ONE'

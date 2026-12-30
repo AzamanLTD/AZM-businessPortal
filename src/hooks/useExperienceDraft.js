@@ -16,14 +16,14 @@ import { isDraftConflict } from '@/hooks/useStorefront';
 import { experienceToSend, sameExperience as same } from '@/lib/storefrontPresentation';
 import { stylingKept } from '@/lib/storefrontStyling';
 import { componentsKept, cornerProblem } from '@/lib/storefrontComponents';
+import { validWelcome, welcomeKept } from '@/lib/storefrontWelcome';
 import { toast } from '@/lib/toast';
 
 const SAVED = 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.';
 const PARTLY_SAVED = 'Earlier changes saved. Save again to include your latest changes.';
 const ATTEMPTS = 3;
 
-// The layout is the one part a server may not know: one made before layouts
-// drops it from a save and answers without it.
+// Earlier servers can drop settings they do not recognise.
 const LAYOUT_REFUSED = 'Your other settings were saved, but Azaman did not keep the storefront layout. It is still on this page and is not saved.';
 const layoutKept = (sent, saved) => !sent.presentation || same({ presentation: sent.presentation }, { presentation: saved.presentation });
 
@@ -80,7 +80,11 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       let version = from.draftUpdatedAt;
       for (let attempt = 1; ; attempt += 1) {
         try {
-          return { saved: await api.saveExperience(blueprint, version) };
+          const saved = await api.saveExperience(blueprint, version);
+          if (!saved?.blueprint || !saved.draftUpdatedAt) {
+            throw new Error('Azaman could not confirm this save. Your changes are still here. Save again to check.');
+          }
+          return { saved };
         } catch (err) {
           if (!isDraftConflict(err)) throw err;
           let newer;
@@ -96,7 +100,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
         }
       }
     },
-    onSuccess: async ({ saved, newer }, { revision, blueprint: sent }) => {
+    onSuccess: async ({ saved, newer }, { revision, blueprint: sent, from }) => {
       await dropReads();
       unanswered.current = null;
       remember(saved || newer);
@@ -107,6 +111,11 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       }
       setBase(saved);
       setConflict(null);
+      if (!welcomeKept(sent, saved.blueprint, from.blueprint)) {
+        setRefused('Azaman did not keep your business welcome settings. They are still on this page and are not saved.');
+        if (left.current) notSavedNotice('Azaman did not keep your business welcome settings.');
+        return;
+      }
       if (!layoutKept(sent, saved.blueprint)) {
         setRefused(LAYOUT_REFUSED);
         if (left.current) notSavedNotice('Azaman did not keep the storefront layout.');
@@ -136,10 +145,17 @@ export function useExperienceDraft({ api, queryKey, answer }) {
   const cornerWarning = cornerProblem(draft, (conflict || base)?.blueprint);
   const send = (from) => {
     if (cornerWarning) return;
+    if (draft.welcome != null && !validWelcome(draft.welcome, draft.schemaVersion)) {
+      setRefused('This version of the business welcome is unsupported. Turn it off or reload Experience Studio before saving.');
+      return;
+    }
     saving.current = true;
     setMessage('');
     setRefused('');
-    saveMutation.mutate({ blueprint: experienceToSend(draft, from.blueprint), from, revision: edits.current });
+    const blueprint = experienceToSend(draft, from.blueprint);
+    // Choosing “Save mine over it” explicitly resolves a newly enabled welcome as off.
+    if (from === conflict && blueprint.welcome === undefined && from.blueprint.welcome) blueprint.welcome = null;
+    saveMutation.mutate({ blueprint, from, revision: edits.current });
   };
 
   const patch = (path, value) => {

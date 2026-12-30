@@ -1,0 +1,163 @@
+import '@testing-library/jest-dom';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import BusinessWelcome from '@/components/storefront/BusinessWelcome';
+import { request } from '@/lib/apiCore';
+import { contrast } from '@/lib/look/color';
+import { WELCOME_DEFAULTS, PAPER, edgeTone, validWelcome, welcomeInk, welcomeKept, welcomeLogo } from '@/lib/storefrontWelcome';
+
+vi.mock('@/lib/apiCore', async (original) => ({ ...await original(), request: vi.fn() }));
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+function preview(category, content = {}, overrides = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onChange = vi.fn();
+  const view = (id) => (
+    <QueryClientProvider client={client}>
+      <BusinessWelcome key={id} category={category} content={content} scope={id}
+        business={{ id, businessName: 'Outlet ' + id, ...overrides }} value={WELCOME_DEFAULTS} onChange={onChange} />
+    </QueryClientProvider>
+  );
+  const page = render(view('a'));
+  return { onChange, switchBusiness: () => page.rerender(view('b')) };
+}
+const button = (name) => screen.getByRole('button', { name });
+
+describe('Business welcome preview', () => {
+  it('keeps dine-in independent of ordering, prevents unavailable actions and keeps all simulation local', async () => {
+    request.mockResolvedValue({ success: true, options: { pickup: true, delivery: false } });
+    const { onChange } = preview('FOOD_BEVERAGE', {}, { selfServiceDineIn: true });
+    await waitFor(() => expect(button(/^Order ahead/)).toBeEnabled());
+    expect(button(/^Order ahead/)).toHaveTextContent('Pickup');
+    fireEvent.click(screen.getByLabelText('Dine-in only in preview'));
+    expect(button(/^Order ahead/)).toBeDisabled();
+    expect(screen.getByText('Only dine-in is available here')).toBeInTheDocument();
+    fireEvent.click(button(/^Dine in/));
+    expect(screen.getByText('Scan a table code')).toBeInTheDocument();
+    fireEvent.click(button('Return to preview'));
+    fireEvent.click(button('Browse the menu'));
+    expect(screen.getByText('Today’s menu')).toBeInTheDocument();
+    fireEvent.click(button('Replay welcome'));
+    for (const value of ['lite', 'still', 'full']) {
+      fireEvent.change(screen.getByLabelText('Customer motion'), { target: { value } });
+      expect(screen.getByRole('region')).toHaveAttribute('data-tier', value);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith('/api/storefront/a/fulfilment-options', expect.anything());
+  });
+
+  it('does not infer dine-in from an enabled table prompt or delivery when both switches are off', async () => {
+    request.mockResolvedValue({ success: true, options: { pickup: false, delivery: false } });
+    preview('FOOD_BEVERAGE', {}, { selfServiceDineIn: false });
+    await waitFor(() => expect(button(/^Order ahead/)).toHaveTextContent('Not available here'));
+    expect(button(/^Dine in/)).toBeDisabled();
+    expect(button(/^Order ahead/)).toBeDisabled();
+    expect(button('Browse the menu')).toBeEnabled();
+    expect(screen.queryByLabelText('Dine-in only in preview')).toBeNull();
+  });
+
+  it('clears shop availability when changing business and permits a retry on an unconfirmed response', async () => {
+    request.mockResolvedValueOnce({ success: true, options: { pickup: true, delivery: false } })
+      .mockResolvedValueOnce({ success: false, options: { delivery: true } })
+      .mockResolvedValueOnce({ success: true, options: { pickup: false, delivery: true } });
+    const { switchBusiness } = preview('RETAIL');
+    await waitFor(() => expect(button(/^Collect in store/)).toBeEnabled());
+    expect(button(/^Delivery/)).toBeDisabled();
+    switchBusiness();
+    const retry = await screen.findByRole('button', { name: 'Retry availability' });
+    expect(screen.getByText('Outlet b')).toBeInTheDocument();
+    expect(button(/^Collect in store/)).toBeDisabled();
+    expect(button(/^Delivery/)).toBeDisabled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(button(/^Delivery/)).toBeEnabled());
+    expect(button(/^Collect in store/)).toBeDisabled();
+    expect(request).toHaveBeenLastCalledWith('/api/storefront/b/fulfilment-options', expect.anything());
+  });
+
+  it('uses scheduled public events at this venue only and leaves dates to room search', async () => {
+    const now = Date.now();
+    const event = { id: 'event1', caption: 'Dance #event', mediaUrl: '/poster.jpg', businessProfileId: 'b', eventStartsAt: new Date(now + 10000).toISOString(), expiresAt: new Date(now + 20000).toISOString() };
+    request.mockResolvedValue({ success: true, stories: [event, { ...event, businessProfileId: 'a', caption: 'An update' }, { ...event, businessProfileId: 'a', expiresAt: new Date(now - 1).toISOString() }] });
+    const { switchBusiness } = preview('HOSPITALITY', { rooms: [{ id: 'suite', status: 'RESERVED' }] });
+    await screen.findByText('No current events');
+    expect(button(/^Events/)).toBeDisabled();
+    fireEvent.click(button(/^Find a room/));
+    expect(screen.getByText('Select dates to check room availability.')).toBeInTheDocument();
+    switchBusiness();
+    await waitFor(() => expect(button(/^Events/)).toBeEnabled());
+  });
+
+  it('allows seat search but requires a confirmed parcel departure for this operator today', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const trip = { id: 'bus1', status: 'SCHEDULED', businessProfileId: 'b', departureAt: new Date(Date.now() + 60000).toISOString(), parcelRequestsOpen: true };
+    request.mockResolvedValue({ success: true, date: today, departures: [trip, { ...trip, businessProfileId: 'a', status: 'CANCELLED' }, { ...trip, businessProfileId: 'a', parcelRequestsOpen: false }] });
+    const { switchBusiness } = preview('LOGISTICS');
+    await screen.findByText('No eligible routes today');
+    expect(button(/^Find a bus/)).toBeEnabled();
+    expect(button(/^Send a parcel/)).toBeDisabled();
+    switchBusiness();
+    await waitFor(() => expect(button(/^Send a parcel/)).toBeEnabled());
+    expect(request).toHaveBeenLastCalledWith('/api/marketplace/transit/search?businessProfileId=b&date=' + today, expect.anything());
+  });
+
+  it('reuses active fuel stations without a second read and previews station choice before payment', () => {
+    preview('FUEL', { stations: [{ id: 'one' }, { id: 'two' }] });
+    fireEvent.click(button(/^Request fuel/));
+    expect(screen.getByText('Choose a station')).toBeInTheDocument();
+    fireEvent.click(button('Back to welcome'));
+    expect(button(/^Station details/)).toBeEnabled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('keeps paused or inactive stations from accepting preview requests', () => {
+    preview('FUEL', { stations: [{ id: 'one', isActive: false }] });
+    expect(button(/^Request fuel/)).toBeDisabled();
+    expect(button('Browse stations')).toBeEnabled();
+  });
+});
+
+describe('Business welcome settings and artwork', () => {
+  it('refuses unknown versions, extra fields, missing fields and incorrect saved values', () => {
+    for (const bad of [{ version: 2 }, { template: 'custom' }, { palette: ['brand'] }, { url: 'https://example.invalid' }, { motion: undefined }]) {
+      expect(validWelcome({ ...WELCOME_DEFAULTS, ...bad })).toBe(false);
+    }
+    expect(validWelcome(WELCOME_DEFAULTS, 2)).toBe(false);
+    const saved = { welcome: WELCOME_DEFAULTS };
+    expect(welcomeKept({}, saved, saved)).toBe(true);
+    expect(welcomeKept({ welcome: null }, saved, saved)).toBe(false);
+    expect(welcomeKept({ welcome: null }, {}, saved)).toBe(true);
+    expect(welcomeKept(saved, { welcome: { ...WELCOME_DEFAULTS, motion: 'reveal' } }, {})).toBe(false);
+    expect(welcomeKept(saved, { welcome: { ...WELCOME_DEFAULTS, script: 'unsafe' } }, {})).toBe(false);
+  });
+
+  it('uses only raster uploads from the business logo path', () => {
+    const base = 'https://res.cloudinary.com/shop/image/upload/v123/azaman/business/logos/owner.';
+    expect(welcomeLogo(base + 'png')).toBe(base.replace('/upload/', '/upload/c_limit,w_212,h_212,f_png/') + 'png');
+    expect(welcomeLogo(base + 'png', true)).toBe(base.replace('/upload/', '/upload/c_scale,w_32,h_32,f_png/') + 'png');
+    for (const bad of ['data:image/svg+xml,<svg/>', base + 'svg', base + 'png?x=1', base.replace('/logos/', '/products/') + 'jpg']) {
+      expect(welcomeLogo(bad)).toBeNull();
+    }
+  });
+
+  it('samples edges past padding and neutral pixels, ignoring a larger interior and matching mobile contrast', () => {
+    const pixels = new Uint8ClampedArray(32 * 32 * 4);
+    expect(edgeTone(pixels)).toBeNull();
+    for (let y = 1; y < 31; y += 1) {
+      for (let x = 1; x < 31; x += 1) {
+        const edge = Math.min(x, y, 31 - x, 31 - y);
+        const color = edge === 1 ? [249, 249, 246] : edge === 2 ? [9, 9, 8] : edge === 3 ? [250, 40, 40] : [100, 230, 80];
+        pixels.set([...color, 255], (x + y * 32) * 4);
+      }
+    }
+    expect(edgeTone(pixels)).toBe('#fa2828');
+    expect(welcomeInk({}, edgeTone(pixels))).toBe('#d52222');
+    expect(welcomeInk({ brandAccentColor: '#ffdc28' })).toBe('#7d6c14');
+    expect(welcomeInk({})).toBe('#193b36');
+    expect(contrast(welcomeInk({ brandAccentColor: '#fff' }), PAPER)).toBeGreaterThanOrEqual(4.5);
+  });
+});

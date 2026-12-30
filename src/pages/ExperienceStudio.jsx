@@ -10,6 +10,8 @@ import { stylingDifferences } from '@/lib/storefrontStyling';
 import { componentsDifferences } from '@/lib/storefrontComponents';
 import ExperienceLivePreview, { motionDuration } from '@/components/ExperienceLivePreview';
 import LayoutEditor from '@/components/storefront/layouts/LayoutEditor';
+import BusinessWelcome from '@/components/storefront/BusinessWelcome';
+import { WELCOME_FIELDS } from '@/lib/storefrontWelcome';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
 import { useAuth } from '@/lib/AuthContext';
 import { useExperienceDraft } from '@/hooks/useExperienceDraft';
@@ -52,10 +54,15 @@ const SETTINGS = [
   ['motion.tempo', 'Motion', TEMPO_LABELS],
   ['commit.style', 'Commit behavior', COMMIT_LABELS],
   ['commit.persistentTray', 'Persistent tray / bag'],
+  ...WELCOME_FIELDS.map(([key, label, options]) => ['welcome.' + key, 'Welcome ' + label.toLowerCase(), options]),
 ];
 
 const settingAt = (blueprint, path) => path.split('.').reduce((value, key) => value?.[key], blueprint);
-const settingWords = (value, labels) => (typeof value === 'boolean' ? (value ? 'On' : 'Off') : labels?.[value] || value || '—');
+const settingWords = (value, labels) => {
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (typeof value !== 'string' || !value) return '—';
+  return labels && Object.hasOwn(labels, value) ? labels[value] : value;
+};
 
 /** Newer settings were saved elsewhere: what differs, and whose to keep. */
 function ConflictNotice({ mine, newer, category, nameOf, navigationLabels, onKeepMine, onUseNewer }) {
@@ -286,6 +293,8 @@ function BusinessExperience({ business, scope }) {
         <div className="i-banner__body">{loadError || message}</div>
       </div>
     )}
+    <BusinessWelcome key={'welcome-' + taken} category={category} scope={scope} business={business} content={layoutContent}
+      value={draft.welcome} schemaVersion={draft.schemaVersion} onChange={(value) => patch('welcome', value)} />
     {layoutsFor(category).length > 0 && <LayoutEditor key={taken} category={category} value={draft.presentation} onChange={(value) => patch('presentation', value)} styling={draft.styling} onStyling={(value) => patch('styling', value)} components={draft.components} sections={draft.sections} onSections={(value) => patch('sections', value)} onComponents={(value) => { patch('components', value); if (!value && draft.sections) patch('sections', null); }} business={business} source={layoutSource} detail={draft.detail} duration={motionDuration(draft.motion?.tempo)} />}
     <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] items-start">
       <div className="grid gap-6 min-w-0">
