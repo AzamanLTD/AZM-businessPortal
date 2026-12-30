@@ -871,12 +871,18 @@ function Till() {
   });
 
   useEffect(() => {
-    if (!online || outboxCount === 0) return;
+    if (!online || outboxCount === 0) { setSyncing(false); return; }
+    let active = true;
     const syncOutbox = async () => {
       setSyncing(true);
-      const { synced, kept, voided } = await outbox.sync(
-        recordSale,
-      );
+      // Each replay starts a fresh request with the current credentials.
+      // If the till closed between sales, keep the rest in the original
+      // cashier's queue, with their keys and outlet IDs unchanged.
+      const { synced, kept, voided } = await outbox.sync((payload) => {
+        if (!active) throw new Error('Till closed before replay');
+        return recordSale(payload);
+      });
+      if (!active) return;
       refreshOutbox(); setSyncing(false);
       if (synced > 0) { toast.go(`${synced} offline order(s) synced!`); qc.invalidateQueries({ queryKey: ['orders'] }); refreshAfterSale(null); }
       if (voided.length > 0) {
@@ -887,6 +893,7 @@ function Till() {
       if (kept > 0) toast.stop(`${kept} order(s) are not sent yet — will retry.`);
     };
     syncOutbox();
+    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online, outboxCount, outbox]);
 

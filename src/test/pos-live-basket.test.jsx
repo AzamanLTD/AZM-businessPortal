@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
+import { posOutbox } from '@/lib/posOutbox';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home';
 import { counterStandIn } from '../../e2e/standin/counter';
@@ -165,6 +166,40 @@ describe('a shop outlet at the till', () => {
       locationId: second.id, items: [{ productId: 'r1', quantity: 1 }],
     }));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('1 offline order(s) synced!'));
+  });
+
+  it('stops a replay between sales when another cashier takes over the same shop', async () => {
+    const owner = posOutbox('biz-1', 20);
+    const cashier = posOutbox('biz-1', 77);
+    const sale = (key, locationId) => ({
+      items: [{ productId: 'r1', quantity: 1 }], source: 'POS', paymentMethod: 'CASH',
+      cashGiven: 200, locationId, idempotencyKey: key,
+    });
+    const first = sale('first', 'loc-1');
+    const next = sale('next', second.id);
+    owner.enqueue({ type: 'CREATE_ORDER', payload: first });
+    owner.enqueue({ type: 'CREATE_ORDER', payload: next });
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const original = mount('type=RETAIL&till=open&branches=2', r => r.path === ORDER ? pending : scoped(r));
+    await waitFor(() => expect(sent.filter(r => r.path === ORDER).map(r => r.body)).toEqual([first]));
+    original.unmount();
+    const replacement = mount('type=RETAIL&till=open&branches=2&as=staff&rights=orders.manage', scoped);
+    await screen.findByLabelText('Till outlet');
+    await act(async () => {
+      finish(respond({ success: true, order: { id: 'one', businessProfileId: 'biz-1',
+        locationId: first.locationId, idempotencyKey: first.idempotencyKey, status: 'COMPLETED' } }));
+    });
+    await waitFor(() => expect(owner.queued().map(row => row.payload)).toEqual([next]));
+    expect(owner.queued()[0].refusals).toBe(0);
+    expect(cashier.queued()).toEqual([]);
+    expect(sent.filter(r => r.path === ORDER)).toEqual([]);
+    expect(toast.go).not.toHaveBeenCalled();
+    expect(toast.stop).not.toHaveBeenCalled();
+    replacement.unmount();
+    mount('type=RETAIL&till=open&branches=2', scoped);
+    await waitFor(() => expect(owner.queued()).toEqual([]));
+    expect(sent.filter(r => r.path === ORDER).map(r => r.body)).toEqual([next]);
   });
 
   it('drops the draft and phone if the selected outlet is withdrawn', async () => {
