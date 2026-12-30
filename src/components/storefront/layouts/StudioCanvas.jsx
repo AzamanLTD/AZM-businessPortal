@@ -16,7 +16,7 @@ function isPreviewEntry(html) {
     page.querySelector('script[src="flutter_bootstrap.js"]') !== null;
 }
 
-function LocalCanvas({ draft, children }) {
+function LocalCanvas({ draft, children, setMode }) {
   const frame = useRef(null);
   const revision = useRef(0);
   const [session, setSession] = useState('');
@@ -24,12 +24,11 @@ function LocalCanvas({ draft, children }) {
   const [sent, setSent] = useState(0);
   const previous = useRef(null);
   const [painted, setPainted] = useState(0);
-  const [error, setError] = useState(false);
   const [zoom, setZoom] = useState(100);
 
   useEffect(() => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => setError(true), 20000);
+    const timeout = setTimeout(() => setMode('failed'), 20000);
     async function prepare() {
       // Vite returns the portal's own index for a missing page. Never nest it.
       const response = await fetch(entry, {
@@ -44,7 +43,7 @@ function LocalCanvas({ draft, children }) {
         setSession(Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(''));
       }
     }
-    prepare().catch(() => { if (!controller.signal.aborted) setError(true); });
+    prepare().catch(() => { if (!controller.signal.aborted) setMode('failed'); });
     function receive(event) {
       if (event.origin !== window.location.origin || !frame.current ||
           event.source !== frame.current.contentWindow || typeof event.data !== 'string' ||
@@ -63,7 +62,7 @@ function LocalCanvas({ draft, children }) {
         setPainted(message.revision);
       } else if (message.type === 'azaman.studio.rejected' &&
           (message.revision == null || message.revision === revision.current)) {
-        setError(true);
+        setMode('failed');
       }
     }
     window.addEventListener('message', receive);
@@ -72,10 +71,10 @@ function LocalCanvas({ draft, children }) {
       clearTimeout(timeout);
       window.removeEventListener('message', receive);
     };
-  }, []);
+  }, [setMode]);
 
   useLayoutEffect(() => {
-    if (!ready || error) return;
+    if (!ready) return;
     try {
       const data = studioDraft(draft);
       if (data.branchLabel !== undefined && !ready.branchLabel) throw new Error('Branch header unavailable');
@@ -91,30 +90,30 @@ function LocalCanvas({ draft, children }) {
       previous.current = { ready, fingerprint };
       setSent(revision.current);
     } catch {
-      setError(true);
+      setMode('failed');
     }
-  }, [session, ready, error, draft]);
+  }, [session, ready, setMode, draft]);
 
   useEffect(() => {
-    if (!sent || error || sent === painted) return;
+    if (!sent || sent === painted) return;
     const timeout = setTimeout(() => {
-      if (sent === revision.current) setError(true);
+      if (sent === revision.current) setMode('failed');
     }, 5000);
     return () => clearTimeout(timeout);
-  }, [sent, painted, error]);
+  }, [sent, painted, setMode]);
 
-  if (error) return <><p role="status">App preview unavailable. Showing the editor preview.</p>{children}</>;
   const scale = zoom / 100;
   const visible = painted > 0 && painted === sent;
   return <>
-    {!painted && <p role="status">Opening the app preview…</p>}
+    {!visible && <p role="status">{painted ? 'Updating the app preview…' : 'Opening the app preview…'}</p>}
+    {!visible && children}
     {painted > 0 && <div style={row}>
       <Button type="button" style={tall} aria-label="Zoom out" disabled={zoom <= 50} onClick={() => setZoom(z => z - 25)}>−</Button>
       <Button type="button" style={tall} aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</Button>
       <Button type="button" style={tall} aria-label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(z => z + 25)}>+</Button>
       <span className="i-small">390 px · Preview only</span>
     </div>}
-    {session && <div aria-busy={!visible} style={{ overflow: 'auto', maxHeight: '70vh', visibility: visible ? 'visible' : 'hidden' }}>
+    {session && <div aria-busy={!visible} style={{ overflow: 'auto', maxHeight: visible ? '70vh' : 0, visibility: visible ? 'visible' : 'hidden' }}>
       <div style={{ width: 390 * scale, height: 800 * scale, overflow: 'hidden', margin: 'auto' }}>
         <iframe ref={frame} title="Flutter storefront preview" data-session={session}
           referrerPolicy="no-referrer" src={entry + '#' + session}
@@ -125,13 +124,15 @@ function LocalCanvas({ draft, children }) {
 }
 
 export default function StudioCanvas({ draft, children }) {
-  const [active, setActive] = useState(false);
+  const [mode, setMode] = useState('editor');
+  const active = mode === 'app';
   return <>
     <div style={row}>
-      <Button type="button" style={tall} aria-pressed={active} onClick={() => setActive(on => !on)}>
-        {active ? 'Use editor preview' : 'Try app preview'}
+      <Button type="button" style={tall} aria-pressed={active} onClick={() => setMode(active ? 'editor' : 'app')}>
+        {active ? 'Use editor preview' : mode === 'failed' ? 'Retry app preview' : 'Try app preview'}
       </Button>
     </div>
-    {active ? <LocalCanvas draft={draft}>{children}</LocalCanvas> : children}
+    {mode === 'failed' && <p role="status">App preview unavailable. Showing the editor preview.</p>}
+    {active ? <LocalCanvas draft={draft} setMode={setMode}>{children}</LocalCanvas> : children}
   </>;
 }

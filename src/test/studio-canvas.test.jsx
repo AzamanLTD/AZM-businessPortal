@@ -60,6 +60,10 @@ async function activate(page) {
   const view = render(page);
   fireEvent.click(screen.getByText('Try app preview'));
   const frame = await screen.findByTitle('Flutter storefront preview');
+  return { view, frame, ...channel(frame) };
+}
+
+function channel(frame) {
   const post = vi.spyOn(frame.contentWindow, 'postMessage').mockImplementation(() => {});
   const source = frame.contentWindow;
   const session = frame.dataset.session;
@@ -67,7 +71,7 @@ async function activate(page) {
     source, origin: window.location.origin,
     data: JSON.stringify({ session, canvas: 'azaman-studio-preview-v1', type: 'azaman.studio.' + type, ...fields }),
   }));
-  return { view, frame, post, send };
+  return { post, send };
 }
 
 describe('local Flutter storefront window', () => {
@@ -197,6 +201,49 @@ describe('local Flutter storefront window', () => {
     expect(screen.getByLabelText('Compare with')).toBeVisible();
     expect(screen.queryByText('Try app preview')).toBeNull();
     expect(() => studioDraft({ ...draft(), category })).toThrow('Unsupported catalogue');
+  });
+
+  it.each(['RETAIL', 'FOOD_BEVERAGE'])('keeps the %s editor visible and retries a rejected preview in one tap', async category => {
+    const { frame, send, post } = await activate(splitPage(category));
+    expect(screen.getByText('Osu East')).toBeVisible();
+    expect(frame).not.toBeVisible();
+    send('ready', { branchLabel: true });
+    send('rejected', { revision: 1 });
+    expect(screen.getByText('Osu East')).toBeVisible();
+    expect(frame).not.toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'Retry app preview' });
+    expect(retry).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(retry);
+    const fresh = await screen.findByTitle('Flutter storefront preview');
+    const next = channel(fresh);
+    expect(fresh.dataset.session).not.toBe(frame.dataset.session);
+    send('ready', { branchLabel: true });
+    send('painted', { revision: 1 });
+    expect(fresh).not.toBeVisible();
+    expect(post).toHaveBeenCalledOnce();
+    expect(screen.getByText('Osu East')).toBeVisible();
+    next.send('ready', { branchLabel: true });
+    expect(next.post).toHaveBeenCalledOnce();
+    next.send('painted', { revision: 1 });
+    expect(fresh).toBeVisible();
+    expect(screen.queryByText('Osu East')).toBeNull();
+    fireEvent.click(screen.getByText('Use editor preview'));
+    expect(fresh).not.toBeInTheDocument();
+  });
+
+  it.each(['RETAIL', 'FOOD_BEVERAGE'])('never sends an unsupported %s button shape over a painted draft', async category => {
+    const source = { ...draft(), category };
+    const page = () => <StudioCanvas draft={{ ...source }}>Original editor</StudioCanvas>;
+    const { view, frame, send, post } = await activate(page());
+    send('ready');
+    send('painted', { revision: 1 });
+    expect(frame).toBeVisible();
+    source.sections.forms.corners = 'future-shape';
+    view.rerender(page());
+    expect(post).toHaveBeenCalledOnce();
+    expect(frame).not.toBeInTheDocument();
+    expect(screen.getByText('Original editor')).toBeVisible();
+    expect(screen.getByText('Retry app preview')).toBeVisible();
   });
 
   it('returns to the editor if loading stalls', () => {
