@@ -163,7 +163,7 @@ describe('the checkout, end to end', () => {
     fireEvent.click(item('Kente strip scarf'));
     await waitFor(() => expect(screen.getByTestId('pos-total')).toHaveTextContent('369.00'));
     expect(sent.some(r => r.path.includes('/tax-presets'))).toBe(false);
-    expect(sent.some(r => r.path.endsWith('/pos/settlement?includeTax=1'))).toBe(true);
+    expect(sent.some(r => r.path.endsWith('/pos/settlement?includeTax=1&includeBranches=1'))).toBe(true);
   });
 
   it('holds the cart still while it is paid for: a paired phone’s scan is not added and the receipt is what was sold', async () => {

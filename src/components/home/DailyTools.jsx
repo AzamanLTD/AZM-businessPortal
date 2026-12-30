@@ -75,20 +75,23 @@ export const DAILY_TOOLS = {
 export function dailyToolsFor(type, can, { till = false, owner = false } = {}) {
   const tools = (DAILY_TOOLS[type] || [])
     .filter((tool) => (!tool.till || till) && tool.needs.every((right) => can(right))
-      && can(gateFor(tool.to)?.permission) && pageAvailable(type, tool.to))
+      && can(gateFor(tool.to)?.permission, tool.to) && pageAvailable(type, tool.to))
     .map(({ to, label }) => ({ to, label: typeof label === 'function' ? label(can) : label }));
   return owner ? [...tools, { to: '/onboarding', label: 'Business setup' }] : tools;
 }
 
 export function useDailyTools(type) {
-  const { isAdminView, bizProfile } = useAuth();
-  const { hasPermission, isOwner } = usePermission();
+  const { isAdminView, bizProfile, user } = useAuth();
+  const { hasPermission, isOwner, canUseTill } = usePermission();
   const isTheOwner = isOwner && !isAdminView;
-  const canUse = (permission) => !permission || isOwner || hasPermission(permission);
+  const canUse = (permission, area) => !permission || isOwner || hasPermission(permission, area);
   const canSell = !isAdminView && (type === 'RETAIL' || type === 'RESTAURANT')
-    && canUse('orders.manage') && canUse(['retail.view', 'retail.manage', 'restaurant.menu.view', 'restaurant.menu.manage']);
+    && canUse('orders.manage', '/pos')
+    && ((type === 'RETAIL' && !isOwner && canUseTill === true)
+      || canUse(['retail.view', 'retail.manage', 'restaurant.menu.view', 'restaurant.menu.manage']));
   const settlement = useQuery({
-    queryKey: ['pos-settlement', bizProfile?.id], queryFn: () => request('/api/business-os/pos/settlement'),
+    queryKey: ['pos-settlement', bizProfile?.id, 'home', user?.id], placeholderData: () => undefined,
+    queryFn: () => request('/api/business-os/pos/settlement', { headers: { 'x-azaman-business': bizProfile?.id } }),
     enabled: canSell, staleTime: 60_000, retry: false,
   });
   const cash = canSell && !settlement.isError && settlement.data?.success === true && settlement.data.available === true && settlement.data?.currency === 'GHS'

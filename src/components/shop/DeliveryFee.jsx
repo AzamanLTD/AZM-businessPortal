@@ -44,7 +44,10 @@ export function dispatchAllowed(order) {
 }
 
 export function handoverAllowed(order) {
+  // Newer servers require a dispatch even for deliveries without a separate
+  // fee. The flag clears after dispatch. Older responses omit it entirely.
   return order?.canHandOver === true && !order.pickupLocked && !order.awaitingShop && order.stage !== 'HANDED_OVER' &&
+    (order.dispatchRequired === undefined || order.dispatchRequired === false) &&
     (order.deliveryFee == null || (dispatchAllowed(order) && order.stage === 'OUT_FOR_DELIVERY'));
 }
 

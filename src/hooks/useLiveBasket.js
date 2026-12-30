@@ -25,7 +25,7 @@ const RANK = { ASKING: 0, LIVE: 1, DONE: 2, CLOSED: 2 };
 /** Another try with the same basket can work: no answer, a busy server, or a change that crossed another. */
 const worthRetrying = (err) => !err?.statusCode || err.statusCode >= 500 || [408, 429].includes(err.statusCode) || err.code === 'TRY_AGAIN';
 
-export function useLiveBasket(cart, businessId) {
+export function useLiveBasket(cart, businessId, outletId) {
   const tillLive = useMemo(() => tillLiveFor(businessId), [businessId]);
   const [basket, setBasket] = useState(null);
   const [behind, setBehind] = useState(false);
@@ -52,7 +52,8 @@ export function useLiveBasket(cart, businessId) {
       if (said.closedBy !== 'SHOP') setLeft({ by: said.closedBy ?? null, name: mine.name, asked: mine.status === 'ASKING' });
       return;
     }
-    if (mine.branch && (said.locationId !== mine.branch.id || said.connectedBy !== 'PRESENCE')) return;
+    if (mine.locationId && said.locationId !== mine.locationId) return;
+    if (mine.branch && said.connectedBy !== 'PRESENCE') return;
     mine.status = said.status;
     const customer = said.status === 'LIVE' ? said.customer : null;
     mine.name = customer?.name ?? null;
@@ -117,21 +118,24 @@ export function useLiveBasket(cart, businessId) {
     const code = String(input).trim();
     const nearby = isPresenceCode(code);
     if (nearby && !branch?.id) return 'Choose the branch for this sale.';
+    if (nearby && outletId && branch.id !== outletId) return 'Check the branch for this sale.';
+    const locationId = outletId || branch?.id;
     const attempt = {};
     busy.current = attempt;
     setConnecting(true);
     try {
-      const { success, basket: said } = await tillLive.connect(code, branch?.id);
+      const { success, basket: said } = await tillLive.connect(code, locationId);
       const cancelled = busy.current !== attempt;
       if (cancelled || success !== true || !said?.id || !['ASKING', 'LIVE'].includes(said.status)
-          || (nearby && (said.status !== 'ASKING' || said.connectedBy !== 'PRESENCE' || said.locationId !== branch.id))) {
+          || (locationId && said.locationId !== locationId)
+          || (nearby && (said.status !== 'ASKING' || said.connectedBy !== 'PRESENCE'))) {
         if (said?.id && open.current?.id !== said.id) tillLive.letGo(said.id).catch(() => {});
         return cancelled ? undefined : nearby ? nearbyUnavailable : 'The phone could not be connected. Try again.';
       }
       const before = open.current;
       if (before && before.id !== said.id) before.api.letGo(before.id).catch(() => {});
       forget(); setLeft(null);
-      open.current = { api: tillLive, id: said.id, status: said.status, branch: nearby ? branch : null, count: said.revision ?? 0, sent: null, sending: false, timer: null };
+      open.current = { api: tillLive, id: said.id, status: said.status, locationId, branch: nearby ? branch : null, count: said.revision ?? 0, sent: null, sending: false, timer: null };
       take(open.current, said);
       // The server holds changes privately during ASKING so the customer sees
       // the latest cart immediately on approval, even if the till is offline.
@@ -144,7 +148,7 @@ export function useLiveBasket(cart, businessId) {
     } finally {
       if (busy.current === attempt) cancelConnect();
     }
-  }, [forget, push, take, cancelConnect, tillLive]);
+  }, [forget, push, take, cancelConnect, tillLive, outletId]);
 
   const letGo = useCallback(() => {
     cancelConnect();
@@ -183,6 +187,6 @@ export function useLiveBasket(cart, businessId) {
     sold: useCallback(() => { cancelConnect(); forget(); }, [cancelConnect, forget]),
     seen: useCallback(() => setLeft(null), []),
     // The server closes any unanswered request atomically with the sale.
-    forSale: useCallback(() => ({ liveBasketId: open.current?.id, locationId: open.current?.branch?.id }), []),
+    forSale: useCallback(() => ({ liveBasketId: open.current?.id, locationId: open.current?.locationId }), []),
   };
 }

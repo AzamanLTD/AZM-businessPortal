@@ -62,6 +62,22 @@ describe('usePermission shares one answer', () => {
       .toEqual(['first', 'second']);
   });
 
+  it.each([true, false])('keeps explicit till access %s separate from general order management', async (allowed) => {
+    requestMock.mockResolvedValue({ employee: { canUseTill: allowed, effectivePermissions: allowed ? [] : ['orders.manage'] } });
+    render(
+      <QueryClientProvider client={client}>
+        <AuthContext.Provider value={{ user: { id: 'worker' }, bizProfile: { id: 'biz', userId: 'owner' } }}>
+          <Probe id="worker" />
+          <PermissionGate area="/pos" permission="orders.manage"><span>Ring a sale</span></PermissionGate>
+          <PermissionGate area="/orders" permission="orders.manage"><span>Manage orders</span></PermissionGate>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('probe-worker').textContent).toBe('resolved:false'));
+    expect(Boolean(screen.queryByText('Ring a sale'))).toBe(allowed);
+    expect(Boolean(screen.queryByText('Manage orders'))).toBe(!allowed);
+  });
+
   it('asks the server once for five components', async () => {
     renderMany(client, 5);
     await waitFor(() => expect(screen.getByTestId('probe-4').textContent).toBe('resolved:true'));

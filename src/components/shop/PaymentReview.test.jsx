@@ -150,6 +150,45 @@ it('a declined quote can be replaced through the same endpoint',async ()=>{
   expect(JSON.parse(quotePosts()[0][1].body)).toEqual({outlet:'north',amount:'50.00',total:'38.00',version:2});
 });
 
+it.each(['SENT', 'DECLINED', 'EXPIRED'])('keeps a %s quote separate from the current amount', async status => {
+  request.mockResolvedValue({
+    owner:true, outlets:[], employees:[], grants:[],
+    orders:[{id:'order', orderRef:'A7', amount:'50.00',
+      quote:{version:1, status, original:'50.00', total:'42.00', discount:'8.00'}}],
+  });
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
+  fireEvent.click(screen.getByText('Shop payments and receipts'));
+  expect(await screen.findByText('A7 · GHS 50.00')).toBeTruthy();
+  expect(screen.getByText(/Proposed GHS 42\.00 · Proposed saving GHS 8\.00/)).toBeTruthy();
+  expect(screen.queryByText(/now GHS|saves GHS|Saved GHS/i)).toBeNull();
+});
+
+it('shows the accepted saving on the receipt without reducing the server amount twice', async () => {
+  request.mockResolvedValue({
+    owner:true, outlets:[], employees:[], grants:[],
+    orders:[{id:'order', orderRef:'A8', amount:'42.00', version:2,
+      quote:{version:1, status:'ACCEPTED', original:'50.00', total:'42.00', discount:'8.00'}}],
+  });
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
+  fireEvent.click(screen.getByText('Shop payments and receipts'));
+  expect(await screen.findByText('A8 · GHS 42.00')).toBeTruthy();
+  expect(screen.getByText(/Quote accepted · Was GHS 50\.00 · Saved GHS 8\.00/)).toBeTruthy();
+  expect(screen.queryByText(/34\.00|Proposed/)).toBeNull();
+  expect(screen.getByText('Review receipt')).toBeTruthy();
+});
+
+it('does not describe an accepted saving when the receipt still has a different amount', async () => {
+  request.mockResolvedValue({
+    owner:true, outlets:[], employees:[], grants:[],
+    orders:[{id:'order', orderRef:'A9', amount:'50.00', version:1,
+      quote:{version:1, status:'ACCEPTED', original:'50.00', total:'42.00', discount:'8.00'}}],
+  });
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
+  fireEvent.click(screen.getByText('Shop payments and receipts'));
+  expect(await screen.findByText(/quote and order amounts could not be verified/)).toBeTruthy();
+  expect(screen.queryByText(/Saved GHS/)).toBeNull();
+});
+
 it('revokes only the grant shown on the selected outlet',async ()=>{
   const data = {owner:true,orders:[],outlets:[{id:'north',label:'North'},{id:'south',label:'South'}],
     employees:[{id:'staff',username:'Ama'}], grants:[{employee:'staff',outlet:'south'}]};

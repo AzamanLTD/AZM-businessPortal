@@ -241,7 +241,7 @@ export function resolveNav({ businessType, hasPermission, isOwner, isAdminView =
     (!n.action || moneyActions[n.action] === true) &&
     (n.ownerOnly ? (isOwner || isAdminView) : true) &&
     (!n.answered || isOwner || isAdminView || counts[n.answered] !== undefined) &&
-    (!n.perm || isOwner || isAdminView || hasPermission(n.perm));
+    (!n.perm || isOwner || isAdminView || hasPermission(n.perm, n.to));
 
   return DOMAINS
     .filter(allow)

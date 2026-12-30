@@ -30,6 +30,7 @@ import {
 } from '@/lib/shopOrdersModel';
 import { OPEN_SHOP_ORDERS } from '@/lib/shopOrdersQuery';
 import { relativeTime } from '@/lib/utils';
+import { money as formatMoney, toMinor } from '@/lib/counterModel';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
@@ -46,12 +47,31 @@ const lockedCode = handoverRefusal({ code: 'PICKUP_LOCKED' });
 const uncertain = 'Handover was not confirmed. Check the order before releasing goods or taking another payment.';
 const alreadyGiven = 'This order is marked as handed over. Do not release the goods or take payment again.';
 
+// The checkout amount is already net. The API does not distinguish an
+// accepted cart offer from an automatic deal in this figure.
+function CartSaving({ order }) {
+  if (order.currency !== 'GHS' || toMinor(order.amount, 'GHS') === null) return null;
+  const saved = toMinor(order.discountGhs, 'GHS');
+  if (saved === null || saved <= 0n) return null;
+  return <small className="i-small">Cart discount of {formatMoney(saved, 'GHS')} already applied</small>;
+}
+
+// Compare the two separate amounts and the included saving as returned.
+// Reconstructing a grand total would lose which party collects each part.
+function priceTerms(order) {
+  const fee = order.deliveryFee;
+  return JSON.stringify([
+    order.currency, order.amount, order.discountGhs,
+    fee?.version, fee?.amountGhs, fee?.status, fee?.courier?.kind, fee?.courier?.name,
+  ]);
+}
+
 // Scope each code and confirmation to the terms visible at the counter.
 function handoverReview(o) {
   return JSON.stringify([
     o.id, o.customer?.id, o.branch?.id, o.fulfilment, o.stage, o.stageAt,
-    o.currency, o.amount, o.payment, o.paymentState, o.externalReceiptRequired,
-    o.deliveryFee?.version, o.deliveryFee?.amountGhs, o.courier?.kind, o.courier?.name,
+    priceTerms(o), o.payment, o.paymentState, o.externalReceiptRequired,
+    o.courier?.kind, o.courier?.name,
   ]);
 }
 
@@ -68,7 +88,7 @@ function HandoverDialog({ businessId, order, initialCode, onClose, onDone, warni
       const reply = await api.handOver(order.id, parsed.text, collected, businessId);
       if (reply?.success !== true || reply.order?.id !== order.id || reply.order.stage !== 'HANDED_OVER' ||
         reply.order.canHandOver !== false || reply.order.fulfilment !== order.fulfilment ||
-        reply.order.currency !== order.currency || reply.order.amount !== order.amount ||
+        priceTerms(reply.order) !== priceTerms(order) ||
         reply.order.status !== (atStore ? 'COMPLETED' : 'DELIVERED')) {
         throw new Error(uncertain);
       }
@@ -147,6 +167,7 @@ function HandoverDialog({ businessId, order, initialCode, onClose, onDone, warni
           {order.fulfilment === 'DELIVERY' ? 'Ask the customer at the door' : 'Ask the customer'} for the six-digit code in their app, or scan their QR.
         </p>
         <strong className="i-text">{moneyWord(order) || '—'} · {paymentWord(order)}</strong>
+        <CartSaving order={order} />
         {order.deliveryFee && (
           <div>
             <FeeSummary fee={order.deliveryFee} />
@@ -217,7 +238,10 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
       {order.fulfilment === 'DELIVERY' && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           {courierName(order.courier) && <Tag tone="neutral">{courierName(order.courier)}</Tag>}
-          <FeeSummary fee={order.deliveryFee} />
+          {order.deliveryFee && <div>
+            <small>Delivery fee · separate from order</small>
+            <FeeSummary fee={order.deliveryFee} />
+          </div>}
           {onFee && order.canHandOver && order.stage !== 'OUT_FOR_DELIVERY' && courierName(order.courier) &&
             order.payment === 'AT_STORE' && order.currency === 'GHS' && order.customer?.id != null &&
             order.deliveryFee?.status !== 'ACCEPTED' && (
@@ -242,6 +266,7 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
         <span style={{ font: '600 14px/1 var(--font)' }}>{money || ''}</span>
         <span className="i-text" style={{ fontSize: 12 }}>{order.customer?.displayName || ''}</span>
       </div>
+      <CartSaving order={order} />
       {mayWork && order.pickupLocked && <p role="status" className="i-text">{lockedCode}</p>}
       {mayWork && (next || order.canHandOver) && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

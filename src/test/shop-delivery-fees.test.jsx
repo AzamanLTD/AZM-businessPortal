@@ -163,6 +163,40 @@ describe('Separate rider fees', () => {
     expect(screen.queryByText('Pickup code or QR')).toBeNull();
   });
 
+  it('requires dispatch even without a separate fee and keeps all preparation actions available', async () => {
+    const card = await tile({ order: { dispatchRequired: true } });
+    expect(card.queryByText('Hand over')).toBeNull();
+    expect(card.getByText('Send out')).toBeEnabled();
+    expect(card.getByText('Change delivery service')).toBeEnabled();
+    expect(card.getByText('Propose delivery fee')).toBeEnabled();
+    expect(card.getByText('Cancel order')).toBeEnabled();
+    const scan = screen.getByTestId('shop-scan');
+    fireEvent.change(scan, { target: { value: 'azaman-pickup:v1:s2:246810' } });
+    fireEvent.submit(scan.closest('form'));
+    expect(screen.queryByTestId('handover-code')).toBeNull();
+    expect(handoverAllowed({ ...delivery, dispatchRequired: false, stage: 'OUT_FOR_DELIVERY' })).toBe(true);
+    expect(handoverAllowed({ ...delivery, dispatchRequired: 'false' })).toBe(false);
+    expect(handoverAllowed(delivery)).toBe(true);
+  });
+
+  it('withdraws the reviewed handover when the discount or dispatch requirement changes', async () => {
+    const board = (discountGhs, dispatchRequired) => ({
+      success: true, orders: [{ ...delivery, discountGhs, dispatchRequired }],
+    });
+    vi.spyOn(api.shopOrders, 'list').mockResolvedValue(board('10.00', false));
+    const { client } = mountPage(Orders, { route: '/orders' });
+    const card = within(await screen.findByTestId('shop-order-s2'));
+    fireEvent.click(card.getByText('Hand over'));
+    fireEvent.change(await screen.findByTestId('handover-code'), { target: { value: '246810' } });
+    client.setQueryData(['shop-orders', 'open'], board('12.00', false));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(card.getByText('Hand over'));
+    expect(await screen.findByTestId('handover-code')).toHaveValue('');
+    client.setQueryData(['shop-orders', 'open'], board('12.00', true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(card.queryByText('Hand over')).toBeNull();
+  });
+
   it('rechecks the live fee in the dispatch confirmation after the board became stale', async () => {
     const card = await tile({ fresh: { deliveryFee: fee('PENDING') } });
     fireEvent.click(card.getByText('Send out'));
@@ -180,6 +214,42 @@ describe('Separate rider fees', () => {
     expect(modal.getByText(/rider collects this fee separately/)).toBeTruthy();
     expect(modal.getByText(/12\.50 · Swift/)).toBeTruthy();
   });
+
+  it.each([
+    ['450.00', '50.00', '400.00', '462.50'],
+    ['475.00', '25.00', '450.00', '487.50'],
+  ])('uses the net item price %s and keeps the approved fee separate', async (amount, discountGhs, twice, combined) => {
+    const card = await tile({ order: {
+      amount, discountGhs, stage: 'OUT_FOR_DELIVERY', deliveryFee: fee('ACCEPTED'), nextStages: [],
+    } });
+    fireEvent.click(card.getByText('Hand over'));
+    const modal = within(await screen.findByRole('dialog'));
+    expect(card.getByText('Delivery fee · separate from order')).toBeTruthy();
+    for (const view of [card, modal]) {
+      expect(view.getByText('GH₵ ' + amount, { exact: false })).toBeTruthy();
+      expect(view.getByText('Cart discount of GH₵ ' + discountGhs + ' already applied')).toBeTruthy();
+      expect(view.getByText(/12\.50 · Swift/)).toBeTruthy();
+      expect(view.queryByText('GH₵ ' + twice, { exact: false })).toBeNull();
+      expect(view.queryByText('GH₵ ' + combined, { exact: false })).toBeNull();
+    }
+  });
+
+  it.each([undefined, null, '0.00', '-20.00', '5.501'])('does not invent a saving for %s', async discountGhs => {
+    const card = await tile({ order: { discountGhs } });
+    expect(card.queryByText(/Cart discount/)).toBeNull();
+  });
+
+  it.each([{ discountGhs: '20.00' }, { deliveryFee: fee('ACCEPTED', { amountGhs: '16.00' }) }])(
+    'requires a fresh check if the receipt changes the discount or rider fee (%o)', async change => {
+      const order = { ...delivery, discountGhs: '10.00', stage: 'OUT_FOR_DELIVERY', deliveryFee: fee('ACCEPTED'), nextStages: [] };
+      vi.spyOn(api.shopOrders, 'handOver').mockResolvedValue({
+        success: true, order: { ...order, ...change, status: 'COMPLETED', canHandOver: false, stage: 'HANDED_OVER' },
+      });
+      const modal = await submitCode(await tile({ order }));
+      await modal.findByText(/Handover was not confirmed/);
+      expect(modal.queryByTestId('handover-code')).toBeNull();
+    },
+  );
 
   it('rejects a different QR locally and refuses a receipt for another order', async () => {
     const card = await tile({ order: { stage: 'OUT_FOR_DELIVERY', nextStages: [] } });

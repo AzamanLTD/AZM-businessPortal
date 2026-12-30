@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
@@ -31,15 +31,16 @@ let baskets;
 let queries;
 let sent = [];
 let answer; // set to hold back or replace what the server says
-function mount(search = 'till=open&stock=untracked') {
+function mount(search = 'till=open&stock=untracked', override = null) {
   invalidatePermissionCache();
   const q = new URLSearchParams(search);
   const home = homeStandIn(q);
   const counter = counterStandIn(q, home.who);
+  if (q.has('outletStock')) home.who.products.find(p => p.id === 'r1').locationId = 'loc-2';
   baskets = counter.baskets;
   serve([...counter.routes, ...home.routes], { failing: home.failing });
   const served = window.fetch;
-  sent = []; answer = null;
+  sent = []; answer = override;
   window.fetch = async (input, init = {}) => {
     const one = { method: (init.method || 'GET').toUpperCase(), path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''), body: init.body ? JSON.parse(init.body) : null };
     sent.push({ ...one, workplace: new Headers(init.headers).get('x-azaman-business') });
@@ -85,7 +86,125 @@ async function pay() {
 }
 
 beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); onlineManager.setOnline(true); });
+
+describe('a shop outlet at the till', () => {
+  const second = { id: 'loc-2', label: 'East Legon branch' };
+  const terms = (branches = [second], branchRequired = true) => respond({
+    success: true, available: true, currency: 'GHS', taxRules: [], methods: ['CASH'], branches, branchRequired,
+  });
+  const scoped = (r) => {
+    if (r.path.includes('/employees/me')) return respond({ employee: { canUseTill: true, effectivePermissions: [] } });
+    if (r.path.includes('/pos/settlement?')) return terms();
+    if (r.path.startsWith('/api/business-os/pos/products?')) {
+      const query = new URL(r.path, 'http://local').searchParams;
+      if (query.get('branchId') !== second.id) return respond({}, 403);
+      const row = { id: 'r1', name: 'Legon only', priceGhs: '135.00', stockQty: 2, soldOut: false, branch: second };
+      return query.get('cursor') === 'r1'
+        ? respond({ success: true, products: [{ ...row, id: 'p4', name: 'Shared', branch: null }], nextCursor: null })
+        : respond({ success: true, products: [row], nextCursor: 'r1' });
+    }
+    return null;
+  };
+  const picker = () => screen.getByRole('combobox', { name: 'Till outlet' });
+  async function selectOutlet() {
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Till outlet' }), { target: { value: second.id } });
+    await waitFor(() => expect(item('Shared')).toBeEnabled());
+  }
+
+  it('keeps a scoped cashier off the general catalogue and pins a paged local item to checkout', async () => {
+    mount('type=RETAIL&till=open&branches=2&outletStock&as=staff&rights=orders.manage', scoped);
+    await screen.findByText('Choose the branch for this sale');
+    expect(screen.queryByTestId('pos-item')).toBeNull();
+    expect(screen.queryByTestId('customer-phone')).toBeNull();
+    await selectOutlet();
+    expect(sent.some(r => r.path.includes('/api/business/products'))).toBe(false);
+    expect(sent.filter(r => r.path.includes('/pos/products?')).map(r => r.workplace)).toEqual(['biz-1', 'biz-1']);
+    fireEvent.click(item('Legon only'));
+    expect(picker()).toBeDisabled();
+    await pay();
+    expect(sent.find(r => r.path === ORDER).body).toMatchObject({
+      locationId: second.id, items: [{ productId: 'r1', quantity: 1 }],
+    });
+  });
+
+  it.each(['0007', '482913'])('keeps the selected outlet on phone connection %s, even before an item', async (code) => {
+    mount('type=RETAIL&till=open&branches=2&outletStock', scoped);
+    await selectOutlet();
+    fireEvent.click(screen.getByRole('button', { name: 'Show it on their phone' }));
+    fireEvent.change(screen.getByLabelText("Customer's code"), { target: { value: code } });
+    await waitFor(() => expect(connect()).toBeEnabled());
+    expect(screen.queryByLabelText('Branch for this sale')).toBeNull();
+    fireEvent.click(connect());
+    await waitFor(() => expect(requests()).toEqual([{ code, locationId: second.id }]));
+    expect(picker()).toBeDisabled();
+    await waitFor(() => expect(phone()).toHaveAttribute('data-status', code === '0007' ? 'ASKING' : 'LIVE'));
+    fireEvent.click(item('Legon only'));
+    await pay();
+    expect(sent.find(r => r.path === ORDER).body).toMatchObject({ liveBasketId: 'basket-1', locationId: second.id });
+  });
+
+  it('replays the queued sale at its original outlet after the cashier switches', async () => {
+    const first = { id: 'loc-1', label: 'Central' };
+    mount('type=RETAIL&till=open&branches=2&outletStock', r => {
+      if (r.path.includes('/pos/settlement?')) return terms([first, second]);
+      if (r.path.includes('branchId=loc-1')) return respond({ success: true, products: [], nextCursor: null });
+      return scoped(r);
+    });
+    await selectOutlet();
+    fireEvent.click(item('Legon only'));
+    act(() => window.dispatchEvent(new Event('offline')));
+    await pay();
+    expect(sent.some(r => r.path === ORDER)).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.change(picker(), { target: { value: first.id } });
+    expect(picker()).toHaveValue(first.id);
+    expect(screen.queryByText('Legon only')).toBeNull();
+    act(() => window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(sent.find(r => r.path === ORDER)?.body).toMatchObject({
+      locationId: second.id, items: [{ productId: 'r1', quantity: 1 }],
+    }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('1 offline order(s) synced!'));
+  });
+
+  it('drops the draft and phone if the selected outlet is withdrawn', async () => {
+    mount('type=RETAIL&till=open&branches=2&outletStock', scoped);
+    await selectOutlet();
+    await typeCode('482913');
+    await waitFor(() => expect(phone()).toHaveAttribute('data-status', 'LIVE'));
+    fireEvent.click(item('Legon only'));
+    answer = r => r.path.includes('/pos/settlement?') ? terms([]) : scoped(r);
+    await act(async () => { await queries.invalidateQueries({ queryKey: ['pos-settlement'] }); });
+    await waitFor(() => expect(sent.some(r => r.path.endsWith('/basket-1/let-go'))).toBe(true));
+    expect(screen.queryByTestId('pos-item')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Charge/ })).toBeNull();
+    expect(sent.some(r => r.path.includes('/api/business/products'))).toBe(false);
+  });
+
+  it('does not report payment against a different branch, and retries the original checkout', async () => {
+    let wrong = true;
+    mount('type=RETAIL&till=open&branches=2&outletStock', r => {
+      if (r.path === ORDER && wrong) {
+        wrong = false;
+        return respond({ success: true, order: { id: 'paid', status: 'COMPLETED', businessProfileId: 'biz-1',
+          locationId: 'loc-1', idempotencyKey: r.body.idempotencyKey } });
+      }
+      return scoped(r);
+    });
+    await selectOutlet();
+    fireEvent.click(item('Legon only'));
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '200' } });
+    const confirm = screen.getByRole('button', { name: /Confirm payment/ });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/may have gone through/), expect.anything()));
+    expect(screen.queryByTestId('receipt-total')).toBeNull();
+    fireEvent.click(confirm);
+    await screen.findByTestId('receipt-total');
+    const orders = sent.filter(r => r.path === ORDER);
+    expect(orders[1].body).toEqual(orders[0].body);
+  });
+});
 
 describe('the customer’s phone at the till', () => {
   it('uses the exact selected branch for the last four digits, the basket and the receipt', async () => {

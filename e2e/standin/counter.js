@@ -141,7 +141,7 @@ export function counterStandIn(q, who = null) {
 
   // [method, pattern, feed name for ?fail=, answer(match, body, url)]. First match wins.
   // services/businessOS/posOrderService.js createOrder with the till open: a till that names no branch sells
-  // only products of every branch (locationId null); each line at its confirmed cedi price, else
+  // shared products and items of the selected outlet; each line at its confirmed cedi price, else
   // GHS_PRICE_UNAVAILABLE naming them all; the default tax to 8 places then to the pesewa; cash short is
   // POS_INSUFFICIENT_CASH; tracked stock is taken down, or POS_INSUFFICIENT_STOCK. A replayed key answers
   // the first sale with `duplicate: true`. Nothing is written when any of it is refused.
@@ -154,7 +154,7 @@ export function counterStandIn(q, who = null) {
     }
     const found = [];
     for (const item of body.items) {
-      const product = products.find((p) => p.id === item.productId && p.isActive && p.isAvailable && !p.locationId);
+      const product = products.find((p) => p.id === item.productId && p.isActive && p.isAvailable && (!p.locationId || p.locationId === body.locationId));
       if (!product) return bad(`Invalid or unavailable global product: ${item.productId}`, 400, 'POS_VALIDATION_ERROR');
       // A size that must be chosen and was not (INVALID_PRODUCT_OPTIONS); a choice with no cedi price of its own.
       const groups = (product.variants || []).filter((g) => Array.isArray(g.options));
@@ -203,7 +203,7 @@ export function counterStandIn(q, who = null) {
     const answer = {
       success: true, duplicate: false, currency: 'GHS',
       order: { id: `pos-${orderSeq}`, businessProfileId: bizProfile.id, customerId: null, status: 'COMPLETED', orderRef, title: 'POS Sale (CASH)',
-        currency: 'GHS', amountGhs: Number(cedi(grand)), amountUsdc: null, paymentMethod: 'CASH', idempotencyKey: body.idempotencyKey,
+        currency: 'GHS', amountGhs: Number(cedi(grand)), amountUsdc: null, paymentMethod: 'CASH', idempotencyKey: body.idempotencyKey, locationId: body.locationId ?? null,
         cashReceived: Number(cedi(cash)), cashChange: Number(cedi(cash - grand)), completedAt: new Date().toISOString() },
       computedSubtotal: cedi(subtotal), computedTax: cedi(tax), computedGrand: cedi(grand), change: cedi(cash - grand),
       taxLines: taxPreset ? [{ name: taxPreset.name, type: taxPreset.type, rate: String(taxPreset.value), amount: cedi(tax), currency: 'GHS', applied: true }] : [],
@@ -340,7 +340,7 @@ export function counterStandIn(q, who = null) {
       const asked = nearby || /^(azaman:\/\/id\/)?AZM-\d{9}$/i.test(code);
       if (!asked && !/^\d{6}$/.test(code) && !code.startsWith('azaman://shop/')) return bad('Scan the customer\'s code, or type its six digits.', 400, 'CODE_NOT_READ');
       if (!asked && /^\d/.test(code) && code !== SHOPPING_CODE) return bad('This code does not work. Ask the customer to show a new one.', 404, 'CODE_NOT_FOUND');
-      const basket = { id: `basket-${baskets.size + 1}`, status: asked ? 'ASKING' : 'LIVE', closedBy: null, revision: 0, connectedBy: asked ? 'ASKED' : 'CODE', locationId: null,
+      const basket = { id: `basket-${baskets.size + 1}`, status: asked ? 'ASKING' : 'LIVE', closedBy: null, revision: 0, connectedBy: asked ? 'ASKED' : 'CODE', locationId: body.locationId ?? null,
         customer: asked ? null : { name: 'Ama', pictureUrl: null }, lines: [], takenOff: [], subtotalGhs: null, taxLines: [], taxGhs: null, totalGhs: null,
         orderId: null, expiresAt: new Date(Date.now() + (asked ? 3 : 30) * 60_000).toISOString() };
       if (nearby) Object.assign(basket, { connectedBy: 'PRESENCE', locationId: body.locationId });

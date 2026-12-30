@@ -67,7 +67,10 @@ async function fetchRights(bizId, userId) {
   // A job title is not proof of ownership. Only the authenticated owner
   // or a wildcard in the actual grant can open every permission-gated page.
   if (!Array.isArray(effective)) return NONE;
-  return effective.includes('*') ? ALL : effective;
+  const rights = effective.includes('*') ? ALL : effective;
+  // A cashier may have authority at a single outlet, but no right to manage
+  // orders for the business. Never add that broader permission to this set.
+  return typeof emp.canUseTill === 'boolean' ? { rights, canUseTill: emp.canUseTill } : rights;
 }
 
 // Pages are always inside the app's QueryClientProvider; a component rendered
@@ -156,6 +159,8 @@ export function usePermission() {
   }, client);
   useRefreshOncePerClient(client);
 
+  const confirmed = query.data?.rights ?? query.data;
+  const canUseTill = ownerLike ? true : query.data?.canUseTill;
   let permissions;
   let status;
   if (ownerLike) { permissions = ALL; status = 'resolved'; }
@@ -163,24 +168,25 @@ export function usePermission() {
   // UNKNOWN, not "no permissions": a failed fetch must never be presented
   // as a server refusal. A later failure also cannot
   // erase a previous refusal for the same worker and business.
-  else if (query.isError) { permissions = query.data || NONE; status = 'unavailable'; }
-  else if (query.data && !query.isPlaceholderData) { permissions = query.data; status = 'resolved'; }
+  else if (query.isError) { permissions = confirmed || NONE; status = 'unavailable'; }
+  else if (query.data && !query.isPlaceholderData) { permissions = confirmed; status = 'resolved'; }
   else { permissions = NONE; status = 'unresolved'; }
 
   // A list means any of the keys, as the backend's requirePermission([...]):
   // a broad key and the precise key for one job open the same surface.
-  const hasPermission = useCallback((key) => {
+  const hasPermission = useCallback((key, area) => {
+    if (area === '/pos' && key === 'orders.manage' && canUseTill != null) return canUseTill;
     if (!key) return true;
     if (permissions.includes('*')) return true;
     const keys = Array.isArray(key) ? key : [key];
     return keys.some((k) => permissions.includes(PERMISSION_ALIASES[k] || k));
-  }, [permissions]);
+  }, [permissions, canUseTill]);
 
   const hasConfirmedRights = ownerLike || Boolean(user?.id && query.data && !query.isPlaceholderData);
   // Readers may keep the last confirmed answer. A sensitive editor can
   // pause while the server checks it, including a check paused offline.
   const checking = !ownerLike && query.fetchStatus !== 'idle';
-  return { hasPermission, permissions, status, isOwner: ownerLike, hasConfirmedRights, checking };
+  return { hasPermission, permissions, canUseTill, status, isOwner: ownerLike, hasConfirmedRights, checking };
 }
 
 export function useCan(key) {
