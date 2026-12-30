@@ -121,7 +121,7 @@ function Trips({ scope, businessId, signedIn }) {
   const mayEditTrips = mayManage && !isAdminView; // the trip routes find the business from the caller's own user
   const mayRemove = signedIn && businessId && mayEditTrips && rightsStatus === 'resolved';
   const mayFleet = can('transit.fleet.view');
-  const mayEditSeats = can('transit.fleet.manage') && !isAdminView;
+  const mayEditSeats = signedIn && businessId && rightsStatus === 'resolved' && can('transit.fleet.manage') && !isAdminView;
   // The desk (Manage trips) or the crew (Manage boarding) may tap; an admin looking in may not.
   const mayTap = can(['transit.trips.manage', 'transit.manifests.manage']) && !isAdminView;
   const mayAssign = can('transit.drivers.manage') && !isAdminView; // an admin looking in puts nobody on a trip
@@ -768,7 +768,8 @@ function Trips({ scope, businessId, signedIn }) {
         </form>
       </Dialog>
 
-      {seatsFor && <TripSeatMap trip={seatsFor} canEdit={mayEditSeats} onClose={() => setSeatsFor(null)} />}
+      {seatsFor && <TripSeatMap trip={seatsFor} scope={scope} businessId={businessId} canEdit={mayEditSeats}
+        canEditFares={mayEditSeats && mayEditTrips} onClose={() => setSeatsFor(null)} />}
       {mayAssign && driversFor && (
         <TripDrivers
           key={driversFor.id}

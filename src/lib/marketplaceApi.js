@@ -27,14 +27,14 @@ export const transit = {
   create: (data) => request('/api/marketplace/business/trips', { method: 'POST', body: JSON.stringify(data) }),
   // Backend: PATCH /api/marketplace/business/trips/:id — ownership-checked,
   // partial update. vehicleId is intentionally immutable after creation.
-  update: (id, data) => request(`/api/marketplace/business/trips/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  update: (id, data, businessId) => workplaceRequest(request, businessId)(`/api/marketplace/business/trips/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   // Backend: DELETE /api/marketplace/business/trips/:id — ownership-checked,
   // blocked (400) if the trip already has seat bookings.
   remove: (id, businessId) => workplaceRequest(request, businessId)(`/api/marketplace/business/trips/${id}`, { method: 'DELETE' }),
   // Backend: GET /api/marketplace-seat-map/:tripId
-  getSeatMap: (tripId) => request(`/api/marketplace-seat-map/${tripId}`),
-  // Backend: PUT /api/marketplace-seat-map/:tripId — expects { layout, rows, cols, tierFares } at top level
-  updateSeatMap: (tripId, payload) => request(`/api/marketplace-seat-map/${tripId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  getSeatMap: (tripId, businessId) => workplaceRequest(request, businessId)(`/api/marketplace-seat-map/${tripId}`),
+  // The PUT names the vehicle and the map version the manager saw on the GET.
+  updateSeatMap: (tripId, payload, businessId) => workplaceRequest(request, businessId)(`/api/marketplace-seat-map/${tripId}`, { method: 'PUT', body: JSON.stringify(payload) }),
   // Backend: GET /api/marketplace/transit/trips/:id/book (not quite - check)
   bookings: (tripId) => request(`/api/marketplace/transit/trips/${tripId}/book`, { method: 'POST' }),
 };
@@ -599,8 +599,8 @@ export const transitOpsApi = {
   fleet: (businessId) => transitOpsApi.getVehicles(businessId),  // alias
   updateVehicleStatus: (id, status) => request(`/api/business-os/transit/vehicles/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   createVehicle: (data) => request('/api/business-os/transit/fleet', { method: 'POST', body: JSON.stringify(data) }),
-  // A vehicle's seat grid: { layout, rows, cols } (transit.fleet.manage).
-  saveSeatMap: (vehicleId, data) => request(`/api/business-os/transit/vehicles/${vehicleId}/seat-map`, { method: 'PUT', body: JSON.stringify(data) }),
+  // A vehicle's seat grid: { layout, rows, cols, expectedUpdatedAt } (transit.fleet.manage).
+  saveSeatMap: (vehicleId, data, businessId) => workplaceRequest(request, businessId)(`/api/business-os/transit/vehicles/${vehicleId}/seat-map`, { method: 'PUT', body: JSON.stringify(data) }),
   // The business's trips (an array, newest first; transit.trips.view).
   trips: (businessId) => request('/api/business-os/transit/trips', atWorkplace(businessId)),
 

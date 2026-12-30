@@ -51,9 +51,9 @@ function install(search = '', extraRoutes = []) {
 }
 
 /** What the stand-in itself answers for a path (to read ids and amounts the page was given). */
-function standInSays(verb, path) {
+function standInSays(verb, path, body = {}) {
   const route = transit.routes.find((r) => r.verb === verb && r.pattern.test(path));
-  return route.answer(route.pattern.exec(path), {}, `http://localhost:3000${path}`).body;
+  return route.answer(route.pattern.exec(path), body, `http://localhost:3000${path}`).body;
 }
 
 /**
@@ -525,6 +525,53 @@ describe('Trips', () => {
 
 // ═════════════════════════════════════════════════════════════════════════════
 describe('Fleet', () => {
+
+  it('keeps the manager’s stale drawing visible until they choose the newer grid, then saves against that version', async () => {
+    open(TransitFleet, '', { route: '/transit-fleet' });
+    const buttons = await screen.findAllByRole('button', { name: 'Edit the seat grid' });
+    const { fleet } = standInSays('GET', '/api/business-os/transit/fleet');
+    const index = fleet.findIndex(v => v.seatMap && v.make === 'Yutong');
+    const vehicle = fleet[index];
+    const path = '/api/business-os/transit/vehicles/' + vehicle.id + '/seat-map';
+    fireEvent.click(buttons[index]);
+    const rows = await screen.findByLabelText('Rows');
+    fireEvent.change(rows, { target: { value: '14' } });
+    const { seatMap: original } = vehicle;
+    const newer = standInSays('PUT', path, { ...original, rows: 13, expectedUpdatedAt: original.updatedAt });
+    expect(newer.success).toBe(true);
+    const save = () => screen.getByRole('button', { name: 'Save seat map' });
+    fireEvent.click(save());
+    await screen.findByText(/seat grid changed elsewhere/i);
+    const puts = () => asked.filter(r => r.method === 'PUT' && r.path === path);
+    expect(puts()[0].body).toMatchObject({ rows: 14, expectedUpdatedAt: original.updatedAt });
+    expect(rows.value).toBe('14');
+    expect(save().disabled).toBe(true);
+    expect(toast.go).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Discard edits and load latest grid/ }));
+    await waitFor(() => expect(screen.getByLabelText('Rows').value).toBe('13'));
+    expect(puts()).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Rows'), { target: { value: '15' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Seat map saved'));
+    expect(puts()[1].body).toMatchObject({ rows: 15, expectedUpdatedAt: newer.seatMap.updatedAt });
+  }, T);
+
+  it('does not replace a first seat grid created while the manager was drawing from capacity', async () => {
+    open(TransitFleet, '', { route: '/transit-fleet' });
+    const buttons = await screen.findAllByRole('button', { name: 'Edit the seat grid' });
+    const { fleet } = standInSays('GET', '/api/business-os/transit/fleet');
+    const index = fleet.findIndex(v => v.seatMap === null);
+    fireEvent.click(buttons[index]);
+    const save = await screen.findByRole('button', { name: 'Save seat map' });
+    const path = '/api/business-os/transit/vehicles/' + fleet[index].id + '/seat-map';
+    const competitor = standInSays('PUT', path, { ...fleet.find(v => v.seatMap).seatMap, expectedUpdatedAt: null });
+    expect(competitor.success).toBe(true);
+    fireEvent.click(save);
+    await screen.findByText(/seat grid changed elsewhere/i);
+    expect(asked.find(r => r.method === 'PUT' && r.path === path).body.expectedUpdatedAt).toBeNull();
+    expect(save.disabled).toBe(true);
+    expect(toast.go).not.toHaveBeenCalled();
+  }, T);
 
   it('shows the vehicles the server sent, and what is overdue, from the fleet answer alone', async () => {
     open(TransitFleet, '', { route: '/transit-fleet' });
