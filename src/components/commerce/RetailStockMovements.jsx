@@ -18,7 +18,7 @@ import { Button, Card, Empty, Segmented, Skel, Tag } from '@/components/instrume
 import { fmtCount } from '@/lib/commerceMoney';
 import { safeImageUrl } from '@/lib/safeUrl';
 import QueryFailed from './QueryFailed';
-import { asList, dateText, packsText } from './retailModel';
+import { asList, dateText, packsText, unitCountText } from './retailModel';
 import { useStockMovements } from './retailQueries';
 
 const FILTERS = [
@@ -73,6 +73,40 @@ function Photo({ url }) {
   );
 }
 
+function ReceivedBatches({ trace, units }) {
+  const batches = asList(trace?.batches);
+  if (!batches.length || batches.length > 100 || typeof trace.locationName !== 'string' ||
+      !trace.locationName.trim() || !Number.isSafeInteger(units) || units < 1) return null;
+  let left = units;
+  for (const row of batches) {
+    if (!Number.isSafeInteger(row?.quantity) || row.quantity < 1 || row.quantity > left ||
+        (!row.batch && !row.bestBefore) || (row.batch != null && typeof row.batch !== 'string') ||
+        (row.size != null && typeof row.size !== 'string')) return null;
+    if (row.bestBefore != null) {
+      const day = row.bestBefore;
+      if (typeof day !== 'string' || day.length !== 10 || !Number.isFinite(Date.parse(day)) ||
+          new Date(day).toISOString().slice(0, 10) !== day) return null;
+    }
+    left -= row.quantity;
+  }
+  if (left !== 0) return null;
+  return (
+    <span className="i-small" style={{ display: 'block', overflowWrap: 'anywhere' }}>
+      {trace.locationName || '—'}
+      {batches.map((row, i) => (
+        <span key={i} style={{ display: 'block' }}>
+          {[
+            Number.isSafeInteger(row.quantity) && row.quantity > 0 ? unitCountText(row.quantity) : '—',
+            row.size && `Size ${row.size}`,
+            row.batch && `Batch ${row.batch}`,
+            row.bestBefore && `Best before ${row.bestBefore}`,
+          ].filter(Boolean).join(' · ')}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function Movement({ row }) {
   const { label, icon: Icon } = row.kind === 'ADJUST' && Object.hasOwn(TRANSFER, row.transferKind)
     ? { label: TRANSFER[row.transferKind], icon: Truck }
@@ -98,6 +132,7 @@ function Movement({ row }) {
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', color: 'var(--text)', overflowWrap: 'anywhere' }}>{l.name || 'Product no longer listed'}</span>
                 {note && <span className="i-small">{note}</span>}
+                {row.kind === 'RECEIPT' && <ReceivedBatches trace={l.receiptTrace} units={l.change} />}
               </span>
               <span className="i-num" style={{ color: 'var(--text)', fontWeight: 600, whiteSpace: 'nowrap' }}>{unitsText(l.change)}</span>
             </li>

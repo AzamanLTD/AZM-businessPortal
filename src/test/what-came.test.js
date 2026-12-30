@@ -1,4 +1,4 @@
-import { deliveryOf, lineCame } from '@/components/commerce/WhatCame';
+import { confirmsDelivery, deliveryOf, lineCame } from '@/components/commerce/WhatCame';
 
 const rice = { id: 'l1', productName: 'Rice', quantity: 5, unitsPerPack: 24 };
 const tee = { id: 'l2', productName: 'Tee', quantity: 4, unitsPerPack: null, sizes: ['S', 'M'] };
@@ -29,5 +29,54 @@ describe('what came of a purchase order', () => {
     expect(deliveryOf([tee], { l2: { came: '3', sizes: { S: '3', M: '' } } })).toMatchObject({
       ready: true, body: { status: 'RECEIVED', came: { l2: 3 }, sizes: { l2: { S: 3 } } },
     });
+  });
+});
+
+describe('receiving optional marks at one branch', () => {
+  const outlet = { locationId: 'accra', locationName: 'Osu' };
+  const marked = { ...rice, receiptTrace: outlet };
+  const entry = (fields) => ({ receiptTrace: { locationId: 'accra', ...fields } });
+
+  it('never infers a batch or date and leaves undelivered items alone', () => {
+    expect(deliveryOf([marked], {}).body).toEqual({ status: 'RECEIVED' });
+    expect(deliveryOf([marked], { l1: entry({ batch: '  ' }) }).body).toEqual({ status: 'RECEIVED' });
+    const order = [marked, { ...rice, id: 'other' }];
+    expect(deliveryOf(order, { l1: { came: '0', ...entry({ batch: 'A' }) } }).body)
+      .toEqual({ status: 'RECEIVED', came: { l1: 0 } });
+  });
+
+  it('reports units in partial packs and accepts a batch or a date alone', () => {
+    expect(deliveryOf([marked], { l1: { came: '2', ...entry({ batch: '  A  ' }) } }).body.receiptTrace)
+      .toEqual({ l1: { locationId: 'accra', batches: [{ quantity: 48, batch: 'A' }] } });
+    expect(deliveryOf([marked], { l1: entry({ bestBefore: '2028-02-29' }) }).body.receiptTrace.l1.batches)
+      .toEqual([{ quantity: 120, bestBefore: '2028-02-29' }]);
+  });
+
+  it('keeps exact positive sizes, matching confirmation by size even when reordered', () => {
+    const line = { ...tee, receiptTrace: outlet, unitsPerPack: 4, sizes: ['UK 10', 'XS', 'L'] };
+    const marks = { batch: 'R3', bestBefore: '2027-02-14' };
+    const typed = { l2: { came: '2', sizes: { 'UK 10': '3', XS: '0', L: '5' }, ...entry(marks) } };
+    const { ready, body } = deliveryOf([line], typed);
+    expect(ready).toBe(true);
+    const batches = [{ size: 'UK 10', quantity: 3, ...marks }, { size: 'L', quantity: 5, ...marks }];
+    expect(body.receiptTrace.l2.batches).toEqual(batches);
+    const result = { success: true, purchaseOrder: { id: 'order1', status: 'RECEIVED' } };
+    const verify = (rows, locationId = 'accra') => confirmsDelivery({ ...result, receiptTrace: { l2: { locationId, batches: rows } } }, 'order1', body);
+    expect(verify([...batches].reverse())).toBe(true);
+    expect(verify(batches, 'other')).toBe(false);
+    expect(verify([batches[0]])).toBe(false);
+    for (const patch of [{ batch: 'A' }, { size: 'XS' }, { quantity: 2 }, { bestBefore: '2027-02-15' }]) {
+      expect(verify([{ ...batches[0], ...patch }, batches[1]])).toBe(false);
+    }
+    expect(confirmsDelivery(result, 'order1', body)).toBe(false);
+    expect(confirmsDelivery({ ...result, receiptTrace: body.receiptTrace }, 'order2', body)).toBe(false);
+  });
+
+  it('rejects bad dates, invalid batches and changes in branch eligibility before submitting', () => {
+    for (const fields of [{ bestBefore: '2027-02-29' }, { badDate: true }, { batch: 'z'.repeat(65) },
+      { batch: 'A', locationId: 'other' }]) {
+      expect(deliveryOf([marked], { l1: entry(fields) }).ready).toBe(false);
+    }
+    expect(deliveryOf([rice], { l1: entry({ batch: 'A' }) }).ready).toBe(false);
   });
 });

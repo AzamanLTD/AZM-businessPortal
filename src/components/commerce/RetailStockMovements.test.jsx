@@ -72,6 +72,25 @@ describe('the History tab', () => {
     expect(single.textContent).not.toMatch(/pack/i);
   });
 
+  it('shows supplier marks only as received, with their branch, calendar date and physical units', async () => {
+    const receiptTrace = { locationId: 'osu', locationName: 'Osu', batches: [
+      { size: 'UK 10', quantity: 1, batch: 'A12', bestBefore: '2028-02-29' },
+      { size: 'S', quantity: 3, batch: 'B' },
+    ] };
+    stockMovements.mockResolvedValue(page([
+      move('a', { kind: 'RECEIPT', lines: [line({ change: 4, receiptTrace })] }),
+      move('b', { kind: 'ADJUST', lines: [line({ receiptTrace })] }),
+      move('c', { kind: 'RECEIPT', lines: [line()] }),
+      move('d', { kind: 'RECEIPT', lines: [line({ change: 7, receiptTrace })] }),
+    ]));
+    mount();
+    const rows = await screen.findAllByTestId('stock-movement');
+    expect(rows[0]).toHaveTextContent('Osu');
+    expect(rows[0]).toHaveTextContent('1 unit · Size UK 10 · Batch A12 · Best before 2028-02-29');
+    expect(rows[0]).toHaveTextContent('3 units · Size S · Batch B');
+    for (const row of rows.slice(1)) expect(row.textContent).not.toMatch(/Batch|Best before|Osu/);
+  });
+
   it('an unpaid app order is held, not sold', async () => {
     stockMovements.mockResolvedValue(page([move('a', { kind: 'SALE_APP', held: true })]));
     mount();
