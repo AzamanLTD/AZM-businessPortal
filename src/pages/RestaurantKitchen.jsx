@@ -131,7 +131,7 @@ export default function RestaurantKitchen() {
       <div data-testid="kitchen">
         <PageHead title="Kitchen" lede="Tickets from the floor, in the order the kitchen should cook them." />
         <Empty icon={Ban} title="You do not have access to the kitchen"
-          body="Ask the owner for access to view kitchen tickets at this workplace." />
+          body="Ask the owner for permission to view kitchen tickets at this workplace (restaurant.kitchen.view)." />
       </div>
     );
   }
