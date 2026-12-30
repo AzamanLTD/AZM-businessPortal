@@ -406,8 +406,20 @@ export function transitStandIn(q, who) {
     }
     return { layout, rows: r, cols: c, tierFares: fares };
   };
-  const saveVehicleSeatMap = ({ vehicleId, layout, rows, cols, tierFares = undefined, tripId = null }) => {
+  const saveVehicleSeatMap = ({ vehicleId, layout, rows, cols, tierFares = undefined, tripId = null, expectedUpdatedAt, expectedVehicleId }) => {
     const clean = validateLayout({ layout, rows, cols, tierFares });
+    const old = seatMaps.get(vehicleId);
+    if (expectedUpdatedAt != null && (typeof expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(expectedUpdatedAt))
+        || new Date(expectedUpdatedAt).toISOString() !== expectedUpdatedAt)) {
+      throw new SeatMapError('SEAT_MAP_INVALID', 'expectedUpdatedAt must be the seat map timestamp or null.');
+    }
+    if (expectedVehicleId !== undefined && (typeof expectedVehicleId !== 'string' || !expectedVehicleId.trim())) {
+      throw new SeatMapError('SEAT_MAP_INVALID', 'expectedVehicleId must be a vehicle ID.');
+    }
+    if ((expectedUpdatedAt !== undefined && expectedUpdatedAt !== (old?.updatedAt ?? null)) ||
+        (expectedVehicleId !== undefined && expectedVehicleId !== vehicleId)) {
+      throw new SeatMapError('SEAT_MAP_CHANGED', 'The seat map or vehicle changed. Reload it before saving.', 409);
+    }
     const keep = new Set(bookableSeats(clean.layout).map((c) => c.seatId));
     const lost = [...new Set(bookings
       .filter((b) => ACTIVE_BOOKING_STATUSES.includes(b.status) && (tripById(b.tripId) || {}).vehicleId === vehicleId)
@@ -417,8 +429,8 @@ export function transitStandIn(q, who) {
       throw new SeatMapError('SEAT_MAP_BOOKED_SEATS',
         `Seats ${lost.join(', ')} have active bookings. Move or cancel those bookings before removing or blocking them.`, 409, { seats: lost });
     }
-    const old = seatMaps.get(vehicleId);
-    const seatMap = { id: old ? old.id : fresh(9), vehicleId, layout: clean.layout, rows: clean.rows, cols: clean.cols, createdAt: old ? old.createdAt : nowIso(), updatedAt: nowIso() };
+    const updatedAt = new Date(old ? Math.max(Date.now(), Date.parse(old.updatedAt) + 1) : Date.now()).toISOString();
+    const seatMap = { id: old ? old.id : fresh(9), vehicleId, layout: clean.layout, rows: clean.rows, cols: clean.cols, createdAt: old ? old.createdAt : nowIso(), updatedAt };
     seatMaps.set(vehicleId, seatMap);
     const bookable = keep.size;
     for (const t of trips.filter((x) => x.vehicleId === vehicleId && !CLOSED_TRIP_STATUSES.includes(x.status))) {
@@ -625,15 +637,15 @@ export function transitStandIn(q, who) {
     return created({ success: true, vehicle: v });
   }));
 
-  // routes/businessOSRoutes.js PUT /api/business-os/transit/vehicles/:id/seat-map — requirePermission('transit.fleet.manage'); { success, seatMap }; 404 Vehicle not found.; 400 / 409 { success, message } (TransitOpsService.saveSeatMap, wrap() sends the message only)
+  // routes/businessOSRoutes.js PUT /api/business-os/transit/vehicles/:id/seat-map — requirePermission('transit.fleet.manage').
   add('PUT', /^\/api\/business-os\/transit\/vehicles\/([^/]+)\/seat-map$/, 'fleet-write', gated(['transit.fleet.manage'], (m, b) => {
     const v = vehicleById(m[1]);
     if (!v) return notFound('Vehicle not found.');
     try {
-      const { seatMap } = saveVehicleSeatMap({ vehicleId: v.id, layout: b.layout, rows: b.rows, cols: b.cols });
+      const { seatMap } = saveVehicleSeatMap({ vehicleId: v.id, layout: b.layout, rows: b.rows, cols: b.cols, expectedUpdatedAt: b.expectedUpdatedAt });
       return ok({ success: true, seatMap });
     } catch (e) {
-      if (e instanceof SeatMapError) return { status: e.httpStatus, body: { success: false, message: e.message } };
+      if (e instanceof SeatMapError) return { status: e.httpStatus, body: { success: false, code: e.code, message: e.message } };
       throw e;
     }
   }));
@@ -1151,7 +1163,7 @@ export function transitStandIn(q, who) {
     const showNames = !isAdmin && holds('transit.manifests.view', 'transit.trips.view', 'transit.fleet.manage');
     const booked = bookings.filter((b) => b.tripId === trip.id && !['CANCELLED', 'NO_SHOW'].includes(b.status)).flatMap((b) => b.seats);
     return ok({
-      success: true, seatMap: map, bookedSeats: showNames ? booked.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName })) : booked.map((s) => ({ seatId: s.seatId })),
+      success: true, vehicleId: trip.vehicleId, seatMap: map, bookedSeats: showNames ? booked.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName })) : booked.map((s) => ({ seatId: s.seatId })),
       rows: map ? map.rows : 0, cols: map ? map.cols : 0, vehicleCapacity: v ? v.capacity : 0, fareUsdc: trip.fareUsdc,
       tierFares: (trip.metadata && trip.metadata.tierFares) || {},
       fareGhs: trip.fareGhs ?? null, tierFaresGhs: (trip.metadata && trip.metadata.tierFaresGhs) || {}, seatTiers: SEAT_TIERS, tripId: trip.id, routeName: trip.routeName,
@@ -1166,7 +1178,8 @@ export function transitStandIn(q, who) {
       return { status: 403, body: { success: false, code: 'SEAT_MAP_FORBIDDEN', message: 'Only this business can change its seat map.' } };
     }
     try {
-      const out = saveVehicleSeatMap({ vehicleId: trip.vehicleId, layout: b.layout, rows: b.rows, cols: b.cols, tierFares: b.tierFares, tripId: trip.id });
+      const out = saveVehicleSeatMap({ vehicleId: trip.vehicleId, layout: b.layout, rows: b.rows, cols: b.cols, tierFares: b.tierFares, tripId: trip.id,
+        expectedUpdatedAt: b.expectedUpdatedAt, expectedVehicleId: b.expectedVehicleId });
       return ok({ success: true, seatMap: out.seatMap, tierFares: out.tierFares || {} });
     } catch (e) {
       if (e instanceof SeatMapError) return { status: e.httpStatus, body: { success: false, code: e.code, message: e.message, ...(e.detail || {}) } };

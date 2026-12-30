@@ -18,6 +18,8 @@ import { AlertTriangle, Bus, CalendarCheck, CheckCircle2, Grid3x3, History, Plus
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { transitOpsApi } from '@/lib/marketplaceApi';
+import { useAuth } from '@/lib/AuthContext';
+import { gridVersion, GRID_UNKNOWN } from '@/lib/seatGridReview';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
 } from '@/components/instrument';
@@ -71,7 +73,10 @@ const plateOrName = (v) => (v.licensePlate ? <Code>{v.licensePlate}</Code> : veh
 
 export default function TransitFleet() {
   const qc = useQueryClient();
-  const { ready, can } = useRights();
+  const { ready, can, status: rightsStatus } = useRights();
+  const { user, bizProfile, switching, authed, isAdminView } = useAuth();
+  const businessId = bizProfile?.id;
+  const scope = JSON.stringify([businessId, user?.id, switching, authed, isAdminView]);
   const mayView = can('transit.fleet.view');
   const mayManage = can('transit.fleet.manage');
   const mayMaintain = can('transit.maintenance.manage');
@@ -89,15 +94,22 @@ export default function TransitFleet() {
 
   const fleetQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-fleet'],
+    queryKey: ['transit-fleet', scope],
+    placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await transitOpsApi.fleet();
-      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The answer about the fleet could not be read.');
+      const answer = await transitOpsApi.fleet(businessId);
+      if (!answer || answer.success === false || !Array.isArray(answer.fleet)) throw new Error('The answer about the fleet could not be read.');
       return answer.fleet;
     },
     enabled: ready && mayView,
   });
   const vehicles = fleetQ.data || [];
+  const reloadGrid = async () => {
+    const answer = await fleetQ.refetch({ throwOnError: true });
+    const latest = answer.data?.find((v) => v.id === seatsFor.vehicle.id);
+    if (!latest || gridVersion(latest.seatMap, latest.id) === undefined) throw new Error(GRID_UNKNOWN);
+    setSeatsFor({ scope, vehicle: latest, revision: seatsFor.revision + 1 });
+  };
   const closedQ = useQuery({
     ...ASK_NOW,
     queryKey: ['transit-maintenance-closed'],
@@ -249,7 +261,7 @@ export default function TransitFleet() {
                   <dd>{next ? `${when(next.scheduledDate)}` : 'None booked'}</dd>
                 </dl>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
-                  <Button size="sm" icon={Grid3x3} onClick={() => setSeatsFor(v)}>{mayManage ? 'Edit the seat grid' : 'View the seat grid'}</Button>
+                  <Button size="sm" icon={Grid3x3} onClick={() => setSeatsFor({ scope, vehicle: v, revision: 0 })}>{mayManage ? 'Edit the seat grid' : 'View the seat grid'}</Button>
                   {mayManage && (
                     <Button size="sm" variant="ghost" icon={Power} busy={workingOn === v.id} onClick={() => setInService(v, !v.isActive)}>
                       {v.isActive ? 'Take out of service' : 'Put back in service'}
@@ -495,7 +507,13 @@ export default function TransitFleet() {
       </Dialog>
 
       {journalFor && <MaintenanceJournal key={journalFor.id} record={journalFor} onClose={() => setJournalFor(null)} onChanged={refresh} />}
-      {seatsFor && <VehicleSeatEditor vehicle={seatsFor} canEdit={mayManage} onClose={() => setSeatsFor(null)} onSaved={refresh} />}
+      {seatsFor?.scope === scope && mayView && !failed && (
+        <VehicleSeatEditor key={seatsFor.revision} vehicle={seatsFor.vehicle} businessId={businessId}
+          latest={vehicles.find((v) => v.id === seatsFor.vehicle.id) ?? null}
+          canEdit={mayManage && rightsStatus === 'resolved' && !switching && Boolean(user?.id && businessId)}
+          onClose={() => setSeatsFor(null)} onSaved={() => { refresh(); qc.invalidateQueries({ queryKey: ['seat-map'] }); }}
+          onReload={reloadGrid} onConflict={() => fleetQ.refetch()} />
+      )}
     </div>
   );
 }
