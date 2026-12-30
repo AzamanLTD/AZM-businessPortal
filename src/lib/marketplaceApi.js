@@ -673,7 +673,7 @@ export const transitOpsApi = {
   generateTrips: (data) => request('/api/business-os/transit/routes/generate-trips', { method: 'POST', body: JSON.stringify(data) }),
 
   // Module 05: Trip Cancel
-  cancelTrip: (tripId, businessId) => workplaceRequest(request, businessId)(`/api/business-os/transit/trips/${tripId}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
+  cancelTrip: (tripId, businessId, cancellationReview) => workplaceRequest(request, businessId)(`/api/business-os/transit/trips/${tripId}/cancel`, { method: 'POST', body: JSON.stringify({ cancellationReview }) }),
 
   // Ride: the crew taps (boarding, delayed with minutes and a reason, departed, arrived). Every
   // passenger is told by the server; eventId makes a retried tap safe.
