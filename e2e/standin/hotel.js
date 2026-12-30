@@ -383,7 +383,7 @@ export function hotelStandIn(q, who) {
     makeTask(4, { room: '305', status: 'PENDING', type: 'DEEP_CLEAN', priority: 3, items: [], description: 'Carpet shampoo and AC filter wash before the family booking on Friday.', createdAt: ago(5 * HOUR) }),
     makeTask(5, { room: '204', status: 'IN_PROGRESS', type: 'CHECKOUT_CLEAN', priority: 2, emp: 3, items: items(CHECKOUT_ITEMS, 4), createdAt: ago(40 * 60_000), startedAt: ago(25 * 60_000), before: svg(30) }),
     // sent back after a failed inspection: the server reopens a failed task
-    makeTask(6, { room: '105', status: 'IN_PROGRESS', type: 'DEEP_CLEAN', priority: 3, emp: 4, items: items(DEEP_ITEMS, 4), createdAt: ago(26 * HOUR), startedAt: ago(2 * HOUR), inspectedAt: ago(40 * 60_000), passed: false, note: 'Mould behind the bathroom mirror. Redo.' }),
+    makeTask(6, { room: '105', status: 'IN_PROGRESS', type: 'DEEP_CLEAN', priority: 3, emp: q?.has('unclaimedRework') ? null : 4, items: items(DEEP_ITEMS, 4), createdAt: ago(26 * HOUR), startedAt: ago(2 * HOUR), inspectedAt: ago(40 * 60_000), passed: false, note: 'Mould behind the bathroom mirror. Redo.' }),
     makeTask(7, { room: '202', status: 'IN_PROGRESS', type: 'DAILY_REFRESH', priority: 5, emp: 3, items: items(REFRESH_ITEMS, 1), createdAt: ago(30 * 60_000), startedAt: ago(10 * 60_000) }),
     makeTask(8, { room: '301', status: 'COMPLETED', type: 'CHECKOUT_CLEAN', priority: 5, emp: 3, items: items(CHECKOUT_ITEMS, 7), createdAt: ago(3 * HOUR), startedAt: ago(2 * HOUR), completedAt: ago(1 * HOUR), before: svg(200), after: svg(120), description: 'Done. Replaced two towels.' }),
     makeTask(9, { room: '303', status: 'COMPLETED', type: 'DAILY_REFRESH', priority: 5, emp: 4, items: items(REFRESH_ITEMS, 4), createdAt: ago(5 * HOUR), startedAt: ago(4 * HOUR), completedAt: ago(3 * HOUR) }),
@@ -811,9 +811,17 @@ export function hotelStandIn(q, who) {
       if (who.isAdmin) return taskRefused(403, 'NOT_ON_THE_TEAM', "Only a member of this hotel's team has rooms to look after.");
       const t = taskById(m[1]);
       if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
-      if (t.employeeId || t.userId != null || t.status !== 'PENDING') return taskRefused(409, 'TASK_TAKEN', 'Someone else has this one, or it is done already.');
+      const needsRework = t.status === 'IN_PROGRESS' && t.inspectionPassed === false;
+      if (t.employeeId || t.userId != null || (t.status !== 'PENDING' && !needsRework)) return taskRefused(409, 'TASK_TAKEN', 'Someone else has this one, or it is done already.');
       Object.assign(t, { employeeId: who.employee?.id ?? null, userId: who.user.id, status: 'IN_PROGRESS', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-      return ok({ success: true, data: t });
+      const { id, roomNumber, floor, status, roomType } = roomById(t.roomId);
+      return ok({ success: true, data: {
+        id: t.id, taskType: t.taskType, status: t.status, priority: t.priority, description: t.description,
+        checklistItems: t.checklistItems, beforePhotoUrl: t.beforePhotoUrl, afterPhotoUrl: t.afterPhotoUrl,
+        createdAt: t.createdAt, startedAt: t.startedAt, completedAt: t.completedAt, mine: true,
+        forGuest: Boolean(t.reservationId), needsRework, inspectionReason: needsRework ? t.inspectionNote : null,
+        room: { id, roomNumber, floor, status, roomType },
+      } });
     })),
     // routes/businessOSRoutes.js PATCH /api/business-os/hotel/housekeeping/:id/checklist — requirePermission('hotel.housekeeping.manage'); hotelOpsService.updateChecklist reads ONLY { itemIndex, done }, answers 409 NOT_YOUR_TASK unless the task's userId is the caller's and it is IN_PROGRESS, 400 INVALID_CHECKLIST_ITEM for a bad item or state, and flips the task to COMPLETED when every item is done; { success, task }
     route('PATCH', new RegExp(`^${OPS}/housekeeping/([^/]+)/checklist$`), 'hk-checklist', gate(['hotel.housekeeping.manage'], (m, body) => {

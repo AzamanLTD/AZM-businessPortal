@@ -22,7 +22,7 @@
  *     and who has it, and take it over or reassign it if they may. A finished
  *     task whose room was not made ready can be completed again by anyone.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Sparkles, Square, UserCheck } from '@/components/icons';
 
@@ -71,6 +71,9 @@ function matchesTask(answer, task, businessId) {
     saved?.businessProfileId === businessId && saved.id === task.id && saved.roomId === task.room.id;
 }
 
+const unclaimed = task => !task.employeeId && task.userId == null &&
+  (task.status === 'PENDING' || (task.status === 'IN_PROGRESS' && task.inspectionPassed === false));
+
 function HotelHousekeepingBoard({ businessId, can, resolving }) {
   const queryClient = useQueryClient();
   const inUse = usePaneActive();
@@ -78,6 +81,12 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
   const auth = useAuth();
   const myUserId = auth?.user?.id ?? null;
   const theOwner = Boolean(auth?.isOwner && !auth?.isAdminView);
+  const currentBoard = useRef(true);
+  const assigning = useRef(false);
+  useEffect(() => {
+    currentBoard.current = true;
+    return () => { currentBoard.current = false; };
+  }, []);
 
   const [floorFilter, setFloorFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -136,7 +145,7 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
   });
   const me = can.employees
     ? housekeepers.find((e) => isUser(e.userId, myUserId)) || null
-    : (meQuery.data && ASSIGNABLE_ROLES.includes(meQuery.data.role) ? meQuery.data : null);
+    : (meQuery.isSuccess && meQuery.data && ASSIGNABLE_ROLES.includes(meQuery.data.role) ? meQuery.data : null);
 
   const roomsQuery = useQuery({
     ...ASK_NOW,
@@ -184,10 +193,44 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
   };
   const assignMutation = useMutation({
     ...SEND_NOW,
-    mutationFn: ({ taskId, employeeId, myself }) => (myself ? hotelOpsApi.takeTask(taskId) : hotelOpsApi.assignTask(taskId, employeeId)),
-    onSuccess: (_answer, { myself }) => { toast.go(myself ? 'It is yours, and started' : 'Assigned, and started'); refresh(); },
-    onError: (error) => { toast.stop(error.message || 'The task was not assigned.'); refresh(); },
+    retry: false,
+    mutationFn: async ({ task, employee, claim }) => {
+      const uncertain = () => new Error('Could not confirm the assignment. Check the housekeeping board.');
+      if (!businessId || !task.id || !task.room?.id || task.businessProfileId !== businessId) throw uncertain();
+      if (claim) {
+        // Unlike reassignment, /take cannot displace a colleague who
+        // claimed the task after this board was read.
+        const answer = await hotelOpsApi.takeTask(task.id);
+        const saved = answer?.data;
+        if (answer?.success !== true || saved?.id !== task.id || saved.room?.id !== task.room.id ||
+            saved.mine !== true || saved.status !== 'IN_PROGRESS') throw uncertain();
+      } else {
+        if (!employee?.id || employee.userId == null) throw uncertain();
+        const answer = await hotelOpsApi.assignTask(task.id, employee.id);
+        if (!matchesTask(answer, task, businessId) || answer.task.status !== 'IN_PROGRESS' ||
+            answer.task.employeeId !== employee.id || !isUser(answer.task.userId, employee.userId)) throw uncertain();
+      }
+    },
+    onSuccess: (_answer, { claim }) => {
+      if (currentBoard.current) toast.go(claim ? 'It is yours, and started' : 'Assigned, and started');
+    },
+    onError: error => {
+      if (currentBoard.current) toast.stop(error.message || 'Could not confirm the assignment. Check the housekeeping board.');
+    },
+    onSettled: async () => {
+      try {
+        await queryClient.invalidateQueries({ queryKey: ['hotelBoard', businessId, myUserId] });
+      } finally {
+        assigning.current = false;
+      }
+    },
   });
+  const assign = (task, employee) => {
+    if (assigning.current || !currentBoard.current || !boardQuery.isSuccess) return;
+    assigning.current = true;
+    const claim = unclaimed(task) && (!employee || isUser(employee.userId, myUserId));
+    assignMutation.mutate({ task, employee, claim });
+  };
   const tickMutation = useMutation({
     ...SEND_NOW,
     mutationFn: async ({ task, index, done }) => {
@@ -334,7 +377,7 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
         task={selected} now={now} onClose={() => setSelectedId(null)}
         roomHasOpenTask={Boolean(selected && tasks.some((t) => t.id !== selected.id && t.roomId === selected.roomId && (t.status === 'PENDING' || t.status === 'IN_PROGRESS')))}
         can={can} housekeepers={housekeepers} employeesQuery={employeesQuery} me={me} theOwner={theOwner} myUserId={myUserId} employees={employees}
-        mutations={{ assign: assignMutation, tick: tickMutation, complete: completeMutation, inspect: inspectMutation }}
+        mutations={{ assign: { start: assign, busy: assignMutation.isPending, stale: !boardQuery.isSuccess }, tick: tickMutation, complete: completeMutation, inspect: inspectMutation }}
       />
       <CreateDialog
         open={creating && hasBoard} onClose={() => setCreating(false)} canRooms={can.rooms}
@@ -410,7 +453,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   const [assignee, setAssignee] = useState('');
   const [note, setNote] = useState('');
   const [selfInspect, setSelfInspect] = useState(false);
-  useEffect(() => { setAssignee(''); setNote(''); setSelfInspect(false); }, [task?.id, task?.completedAt]);
+  useEffect(() => { setAssignee(''); setNote(''); setSelfInspect(false); }, [task?.id, task?.completedAt, task?.employeeId, task?.userId, task?.status]);
 
   if (!task) return <Dialog open={false} onClose={onClose} />;
   const items = checklistOf(task);
@@ -425,12 +468,13 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   const sentBack = isSentBack(task);
   const holder = task.employee || employees?.some((e) => e.id === task.employeeId) ? who : null;
   // The owner of a small hotel cleans too, with nobody on the staff list.
-  const free = task.status === 'PENDING' && !task.employeeId && task.userId == null;
-  const takeButton = !me && theOwner && free ? (
-    <Button icon={UserCheck} busy={mutations.assign.isPending} onClick={() => mutations.assign.mutate({ taskId: task.id, myself: true })}>I will do it</Button>
+  const chosen = housekeepers.find(e => e.id === assignee);
+  const takeButton = !me && theOwner && unclaimed(task) ? (
+    <Button icon={UserCheck} disabled={mutations.assign.stale} busy={mutations.assign.busy} onClick={() => mutations.assign.start(task, null)}>I will do it</Button>
   ) : me && !working && (
-    <Button variant={can.employees ? undefined : 'primary'} icon={UserCheck} busy={mutations.assign.isPending} onClick={() => mutations.assign.mutate({ taskId: task.id, employeeId: me.id })}>
-      {inProgress ? 'Take it over' : 'Take it and start'}
+    <Button variant={can.employees ? undefined : 'primary'} icon={UserCheck} disabled={mutations.assign.stale} busy={mutations.assign.busy}
+      onClick={() => mutations.assign.start(task, { id: me.id, userId: myUserId })}>
+      {inProgress && !unclaimed(task) ? 'Take it over' : 'Take it and start'}
     </Button>
   );
 
@@ -537,8 +581,8 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
                     <Select value={assignee} onChange={(e) => setAssignee(e.target.value)}
                       options={[{ value: '', label: employeesQuery.isLoading ? 'Loading the team…' : 'Choose a housekeeper' }, ...housekeepers.map((h) => ({ value: h.id, label: employeeName(h) }))]} />
                   </div>
-                  <Button variant="primary" icon={UserCheck} disabled={!assignee} busy={mutations.assign.isPending}
-                    onClick={() => mutations.assign.mutate({ taskId: task.id, employeeId: assignee })}>
+                  <Button variant="primary" icon={UserCheck} disabled={!chosen || mutations.assign.stale} busy={mutations.assign.busy}
+                    onClick={() => mutations.assign.start(task, chosen)}>
                     {inProgress ? 'Reassign' : 'Assign and start'}
                   </Button>
                   {takeButton}

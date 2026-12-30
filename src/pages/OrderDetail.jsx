@@ -134,9 +134,16 @@ const backToOrders = (
 
 export default function OrderDetail() {
   const { id } = useParams();
+  const { isAdminView, user, bizProfile } = useAuth();
+  // Navigating between two orders reuses the route. Keep drafts, dialogs and
+  // late mutation results with the one member, business and order they describe.
+  const scope = JSON.stringify([user?.id, bizProfile?.id, isAdminView, id]);
+  return <OrderVisit key={scope} scope={scope} id={id} isAdminView={isAdminView} />;
+}
+
+function OrderVisit({ scope, id, isAdminView }) {
   const { rate } = useCediRate();
   const qc = useQueryClient();
-  const { isAdminView } = useAuth();
   const { ready, can } = useOrderRights();
   const mayRead = can(ORDER_READ);
   const mayManage = can(ORDER_WORK);
@@ -151,10 +158,10 @@ export default function OrderDetail() {
   const [reason, setReason] = useState('');
 
   const orderQ = useQuery({
-    queryKey: ['order', id],
+    queryKey: ['order', id, scope],
     queryFn: async () => {
       const answer = await ordersApi.get(id);
-      if (!answer || !answer.order || typeof answer.order !== 'object') {
+      if (answer?.success !== true || String(answer.order?.id ?? '') !== id || !answer.order?.status) {
         throw new Error('Azaman answered with something this page does not know as an order.');
       }
       return answer.order;
@@ -172,30 +179,44 @@ export default function OrderDetail() {
   useEffect(() => { setNotes(order?.deliveryNotes || ''); }, [order?.deliveryNotes]);
 
   const refresh = () => {
-    qc.invalidateQueries({ queryKey: ['order', id] });
+    const checked = qc.invalidateQueries({ queryKey: ['order', id, scope] });
     qc.invalidateQueries({ queryKey: ['orders'] });
     qc.invalidateQueries({ queryKey: ['orders-stats'] });
+    return checked;
   };
 
   const markDelivered = useMutation({
-    mutationFn: (deliveryNotes) => ordersApi.markDelivered(id, deliveryNotes),
+    mutationFn: async (deliveryNotes) => {
+      const answer = await ordersApi.markDelivered(id, deliveryNotes);
+      if (answer?.success !== true || String(answer.order?.id) !== id ||
+          !['DELIVERED', 'COMPLETED'].includes(answer.order?.status)) {
+        throw new Error('Handover was not confirmed. Check the order before trying again.');
+      }
+      return answer.order;
+    },
     onSuccess: () => {
       toast.go('Marked delivered', { description: 'The customer has been told it was handed over.' });
       setEditing(false);
-      refresh();
     },
-    onError: (err) => toast.stop(err.message || 'The order was not marked delivered'),
+    onError: (err) => toast.stop(err.message || 'Check the order before trying again.'),
+    onSettled: refresh,
   });
 
   const refund = useMutation({
-    mutationFn: (why) => bookingOpsApi.refundOrder(id, why),
+    mutationFn: async (why) => {
+      const answer = await bookingOpsApi.refundOrder(id, why);
+      if (answer?.success !== true || !order.orderRef || answer.orderRef !== order.orderRef ||
+          !order.escrow?.id || answer.escrow?.id !== order.escrow.id || answer.escrow.status !== 'DISPUTED') {
+        throw new Error('Dispute was not confirmed. Check this payment before trying again.');
+      }
+    },
     onSuccess: () => {
       toast.go('Dispute raised', { description: 'The payment stays held while Azaman reviews it. Nothing goes back to the customer until it is ruled on.' });
       setRefundOpen(false);
       setReason('');
-      refresh();
     },
-    onError: (err) => toast.stop(err.message || 'The refund was not started'),
+    onError: (err) => toast.stop(err.message || 'Check this payment before trying again.'),
+    onSettled: refresh,
   });
 
   // ── Everything but the order ───────────────────────────────────────────────
@@ -215,7 +236,7 @@ export default function OrderDetail() {
   const errorCode = orderQ.isError ? orderQ.error?.statusCode : null;
   // A failed refresh keeps the last answer on screen (marked out of date below),
   // unless the server now says the order is gone or no longer this person's to see.
-  if (orderQ.isError && (!order || errorCode === 403 || errorCode === 404)) {
+  if (orderQ.isError && (!order || [401, 403, 404, 410].includes(errorCode))) {
     const code = errorCode;
     if (code === 404) {
       return shell(
@@ -252,9 +273,10 @@ export default function OrderDetail() {
   const method = paymentMethodOf(order);
   const product = order.product?.name || null;
   const handOver = mayManage && canHandOver(order);
-  const notesEditable = mayManage && order.status === 'PAID';
+  const notesEditable = handOver;
   const releaseAt = paidOutAt(order);
-  const pending = markDelivered.isPending;
+  const checking = orderQ.isError || orderQ.fetchStatus !== 'idle';
+  const pending = markDelivered.isPending || refund.isPending || checking;
   const cash = (field) => (toNumber(order[field]) === null ? null : showMoney(moneyIn(money?.currency || 'USDC', order[field]), rate));
   // The order's lines (services/businessOrderService.js ORDER_INCLUDE `items`), in the
   // order's own currency. A single-product order has none and is shown by its product.
@@ -281,7 +303,7 @@ export default function OrderDetail() {
             {backToOrders}
             {handOver && (
               <Button variant="primary" icon={Truck} disabled={pending} onClick={() => markDelivered.mutate(notes)}>
-                {pending ? 'Marking delivered…' : 'Mark as delivered'}
+                {markDelivered.isPending ? 'Marking delivered…' : 'Mark as delivered'}
               </Button>
             )}
           </>
@@ -369,7 +391,11 @@ export default function OrderDetail() {
               {!notesEditable ? (
                 // Notes are written only by the PAID -> DELIVERED step; after it they are a record.
                 <span className="i-small" style={{ fontWeight: 400, textAlign: 'right' }}>
-                  {order.status === 'PAID' ? 'Marking it delivered needs orders.manage.' : 'Notes are recorded when the order is marked delivered'}
+                  {order.fulfilment && order.status === 'PAID'
+                    ? 'Use the customer code in Orders to confirm handover.'
+                    : order.status === 'PAID' && !mayManage
+                      ? 'Marking it delivered needs orders.manage.'
+                      : 'Notes are recorded when the order is marked delivered'}
                 </span>
               ) : !editing ? (
                 <Button variant="ghost" size="sm" icon={Edit3} onClick={() => setEditing(true)}>Edit</Button>
@@ -386,7 +412,7 @@ export default function OrderDetail() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={NOTES_PLACEHOLDER}
-                disabled={!notesEditable || !editing}
+                disabled={!notesEditable || !editing || markDelivered.isPending}
                 maxLength={500}
               />
               {notesEditable && (
@@ -433,12 +459,12 @@ export default function OrderDetail() {
               <PaymentLine kind="ORDER" id={order.id} />
               {can(ORDER_REFUND) && canUndoSale(order) && (
                 <div>
-                  <Button icon={CornerUpLeft} onClick={() => setUndoing(true)}>Take the sale back</Button>
+                  <Button icon={CornerUpLeft} disabled={pending} onClick={() => setUndoing(true)}>Take the sale back</Button>
                 </div>
               )}
               {mayRefund && canRefund(order) && (
                 <div>
-                  <Button variant="danger" icon={CornerUpLeft} onClick={() => setRefundOpen(true)}>Refund</Button>
+                  <Button variant="danger" icon={CornerUpLeft} disabled={pending} onClick={() => setRefundOpen(true)}>Refund</Button>
                 </div>
               )}
             </CardBody>
@@ -457,9 +483,9 @@ export default function OrderDetail() {
         </div>
       </div>
 
-      {undoing && <UndoSaleDialog sale={order} onClose={() => setUndoing(false)} onDone={refresh} />}
+      {undoing && !orderQ.isError && can(ORDER_REFUND) && canUndoSale(order) && <UndoSaleDialog sale={order} onClose={() => setUndoing(false)} onDone={refresh} />}
 
-      <Dialog open={refundOpen} onClose={() => setRefundOpen(false)} title="Refund this order" width={480}>
+      <Dialog open={refundOpen && mayRefund && canRefund(order)} onClose={() => setRefundOpen(false)} title="Refund this order" width={480}>
         <div style={{ display: 'grid', gap: 16 }}>
           <p className="i-text" style={{ margin: 0 }}>
             A refund starts as a dispute on this order's escrow. The {escrow && heldText !== '—' ? `payment of ${heldText}` : 'payment'} stays
@@ -474,7 +500,7 @@ export default function OrderDetail() {
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setRefundOpen(false)}>Keep the order</Button>
-            <Button variant="danger" disabled={refund.isPending || !reason.trim()} onClick={() => refund.mutate(reason.trim())}>
+            <Button variant="danger" disabled={pending || !reason.trim()} onClick={() => refund.mutate(reason.trim())}>
               {refund.isPending ? 'Raising the dispute…' : 'Raise the dispute'}
             </Button>
           </div>

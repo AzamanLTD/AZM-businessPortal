@@ -5,7 +5,8 @@
 //   fulfilment  'PICKUP' | 'DELIVERY'
 //   stage       null | 'ACCEPTED' | 'PACKED' | 'READY' | 'OUT_FOR_DELIVERY' | 'HANDED_OVER'
 //   nextStages  the steps staff may move it to (never HANDED_OVER)
-//   canHandOver whether it can be handed over now
+//   canHandOver whether this is a workable, accepted order
+//   pickupLocked whether the customer must first renew the code
 //   payment     'PAID' (held by Azaman) | 'AT_STORE' | 'WAITING'
 //   currency/amount  cedis only; null for an order kept in USDC
 //   paymentState  'NOT_PAID' | 'PROOF_TO_CHECK' | 'CONFIRMED' for money paid outside Azaman
@@ -128,7 +129,9 @@ export function handoverRefusal(err) {
     case 'PAYMENT_NOT_COLLECTED': return 'This order is paid at the store. Take the payment, then tick that you have.';
     case 'ALREADY_HANDED_OVER': return 'This order was already handed over.';
     case 'ORDER_NOT_PAID': return 'This order is not paid yet.';
-    case 'ORDER_CHANGED': return 'This order just changed. It has been refreshed; try again.';
+    case 'PICKUP_LOCKED': return 'Pickup code locked. Ask the customer to get a new code in the app.';
+    case 'ORDER_CHANGED': return 'This order changed. Check the order and ask for the current code.';
+    case 'RECEIPT_REQUIRED': return 'An authorised reviewer must confirm receipt before handover.';
     default: return err?.message || 'The order could not be handed over.';
   }
 }

@@ -72,7 +72,7 @@ export const canRefund = (order) => Boolean(order?.escrow) && DISPUTABLE.include
 /** A cash sale rung up at the till that can still be taken back. The till's references start with POS-. */
 export const canUndoSale = (order) => String(order?.orderRef || '').startsWith('POS-') && order.status === 'COMPLETED' && order.currency === 'GHS';
 /** Only a PAID order is handed over; an escrow-backed one only while its payment is still held. */
-export const canHandOver = (order) => order?.status === 'PAID' && (!order.escrow || HANDOVER.includes(order.escrow.status));
+export const canHandOver = (order) => order?.status === 'PAID' && order.fulfilment == null && (!order.escrow || HANDOVER.includes(order.escrow.status));
 
 /** How the buyer paid (BusinessOrder.paymentMethod), or null when the order does not say. */
 export const PAYMENT_METHODS = { AZAMAN_BALANCE: 'Azaman balance', CASH: 'Cash', SPLIT: 'Cash and Azaman balance' };
@@ -126,7 +126,8 @@ export function dayBounds(from, to) {
  * BULK_ALLOWED_FROM, and `escrowId: null`); the rest are skipped.
  */
 const BULK_FROM = { DELIVERED: ['PAID'], CANCELLED: ['AWAITING_PAYMENT', 'PAID', 'DELIVERED'] };
-export const canMoveInBulk = (order, to) => !order.escrowId && !order.escrow && (BULK_FROM[to] || []).includes(order.status);
+export const canMoveInBulk = (order, to) =>
+  (to === 'CANCELLED' || order.fulfilment == null) && !order.escrowId && !order.escrow && (BULK_FROM[to] || []).includes(order.status);
 
 // ── The figures ─────────────────────────────────────────────────────────────
 
