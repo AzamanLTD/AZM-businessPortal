@@ -16,7 +16,7 @@ import { isDraftConflict } from '@/hooks/useStorefront';
 import { experienceToSend, sameExperience as same } from '@/lib/storefrontPresentation';
 import { stylingKept } from '@/lib/storefrontStyling';
 import { componentsKept, cornerProblem } from '@/lib/storefrontComponents';
-import { validWelcome, welcomeKept } from '@/lib/storefrontWelcome';
+import { validPlacement, validWelcome, welcomeKept } from '@/lib/storefrontWelcome';
 import { toast } from '@/lib/toast';
 
 const SAVED = 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.';
@@ -145,7 +145,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
   const cornerWarning = cornerProblem(draft, (conflict || base)?.blueprint);
   const send = (from) => {
     if (cornerWarning) return;
-    if (draft.welcome != null && !validWelcome(draft.welcome, draft.schemaVersion)) {
+    if (!validPlacement(draft.welcomePlacement) || (draft.welcome != null && !validWelcome(draft.welcome, draft.schemaVersion))) {
       setRefused('This version of the business welcome is unsupported. Turn it off or reload Experience Studio before saving.');
       return;
     }
@@ -155,6 +155,9 @@ export function useExperienceDraft({ api, queryKey, answer }) {
     const blueprint = experienceToSend(draft, from.blueprint);
     // Choosing “Save mine over it” explicitly resolves a newly enabled welcome as off.
     if (from === conflict && blueprint.welcome === undefined && from.blueprint.welcome) blueprint.welcome = null;
+    if (from === conflict && blueprint.welcome && blueprint.welcomePlacement === undefined && from.blueprint.welcomePlacement === 'left') {
+      blueprint.welcomePlacement = 'center';
+    }
     saveMutation.mutate({ blueprint, from, revision: edits.current });
   };
 
@@ -168,6 +171,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       const leaf = parts.pop();
       for (const part of parts) target = target[part];
       target[leaf] = value;
+      if (path === 'welcome' && value === null) delete next.welcomePlacement;
       return next;
     });
     setMessage('');

@@ -11,7 +11,7 @@ import { componentsDifferences } from '@/lib/storefrontComponents';
 import ExperienceLivePreview, { motionDuration } from '@/components/ExperienceLivePreview';
 import LayoutEditor from '@/components/storefront/layouts/LayoutEditor';
 import BusinessWelcome from '@/components/storefront/BusinessWelcome';
-import { WELCOME_FIELDS } from '@/lib/storefrontWelcome';
+import { PLACEMENT_LABELS, WELCOME_FIELDS } from '@/lib/storefrontWelcome';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
 import { useAuth } from '@/lib/AuthContext';
 import { useExperienceDraft } from '@/hooks/useExperienceDraft';
@@ -55,9 +55,11 @@ const SETTINGS = [
   ['commit.style', 'Commit behavior', COMMIT_LABELS],
   ['commit.persistentTray', 'Persistent tray / bag'],
   ...WELCOME_FIELDS.map(([key, label, options]) => ['welcome.' + key, 'Welcome ' + label.toLowerCase(), options]),
+  ['welcomePlacement', 'Logo placement', PLACEMENT_LABELS],
 ];
 
-const settingAt = (blueprint, path) => path.split('.').reduce((value, key) => value?.[key], blueprint);
+const settingAt = (blueprint, path) => path === 'welcomePlacement' && blueprint.welcome
+  ? blueprint.welcomePlacement ?? 'center' : path.split('.').reduce((value, key) => value?.[key], blueprint);
 const settingWords = (value, labels) => {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (typeof value !== 'string' || !value) return '—';
@@ -294,6 +296,7 @@ function BusinessExperience({ business, scope }) {
       </div>
     )}
     <BusinessWelcome key={'welcome-' + taken} category={category} scope={scope} business={business} content={layoutContent}
+      placement={draft.welcomePlacement} onPlacement={(value) => patch('welcomePlacement', value)}
       value={draft.welcome} schemaVersion={draft.schemaVersion} onChange={(value) => patch('welcome', value)} />
     {layoutsFor(category).length > 0 && <LayoutEditor key={taken} category={category} value={draft.presentation} onChange={(value) => patch('presentation', value)} styling={draft.styling} onStyling={(value) => patch('styling', value)} components={draft.components} sections={draft.sections} onSections={(value) => patch('sections', value)} onComponents={(value) => { patch('components', value); if (!value && draft.sections) patch('sections', null); }} business={business} source={layoutSource} detail={draft.detail} duration={motionDuration(draft.motion?.tempo)} />}
     <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] items-start">

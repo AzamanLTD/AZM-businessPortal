@@ -188,6 +188,8 @@ for (const type of ['RESTAURANT', 'RETAIL', 'HOTEL', 'TRANSIT', 'FUEL']) {
     await enabled.check();
     const phone = page.getByRole('region', { name: 'Business welcome preview' });
     await expect(phone).toBeVisible();
+    const placement = page.getByRole('combobox', { name: 'Logo placement', exact: true });
+    await expect(placement).toHaveValue('center');
     if (type === 'RESTAURANT') {
       const ahead = phone.getByRole('button', { name: /^Order ahead/ });
       await expect(ahead).toBeEnabled();
@@ -207,12 +209,25 @@ for (const type of ['RESTAURANT', 'RETAIL', 'HOTEL', 'TRANSIT', 'FUEL']) {
     expect(await phone.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await phone.screenshot({ path: testInfo.outputPath('welcome.png'), animations: 'disabled' });
     await phone.locator('.bw-browse').click();
+    await placement.selectOption('left');
+    await expect(phone).toHaveAttribute('data-placement', 'left');
+    await expect(phone.locator('.bw-mast')).toHaveCSS('text-align', 'left');
+    await expect(phone.locator('.bw-mark')).toHaveCount(1);
+    await phone.screenshot({ path: testInfo.outputPath('banner.png'), animations: 'disabled' });
+    const scroll = phone.locator('.bw-feed');
+    await scroll.evaluate((node) => { node.scrollTop = 240; });
+    await expect(phone).toHaveAttribute('data-compact', 'true');
+    await expect(phone.locator('.bw-pill')).toHaveCSS('opacity', '1');
+    await phone.screenshot({ path: testInfo.outputPath('compact.png'), animations: 'disabled' });
+    await scroll.evaluate((node) => { node.scrollTop = 0; });
+    await expect(phone).toHaveAttribute('data-compact', 'false');
     await phone.getByRole('button', { name: 'Back to welcome' }).click();
     await page.getByRole('button', { name: 'Save experience' }).click();
     await expect(page.getByText(/Saved as a storefront draft/)).toBeVisible();
     await page.goto('about:blank');
     await page.goto(url(type));
     await expect(enabled).toBeChecked();
+    await expect(placement).toHaveValue('left');
     if (type === 'RESTAURANT') {
       await expect(page.getByLabel('Dine-in only in preview')).not.toBeChecked();
       await expect(phone.getByRole('button', { name: /^Order ahead/ })).toBeEnabled();

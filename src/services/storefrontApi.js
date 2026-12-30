@@ -3,7 +3,7 @@
 // Public endpoints use /:businessProfileId/* for unauthenticated access.
 import { request } from '@/lib/apiCore';
 import { workplaceRequest } from '@/lib/workplaceRequest';
-import { validWelcome } from '@/lib/storefrontWelcome';
+import { validPlacement, validWelcome } from '@/lib/storefrontWelcome';
 
 const BASE = '/api/storefront';
 
@@ -134,7 +134,7 @@ const endpoints = (send, sfRequest = unwrapped(send)) => ({
     if (!expectedUpdatedAt) {
       throw new Error('Nothing was saved: the version of these settings is not known. Load Experience Studio again.');
     }
-    if (blueprint.welcome != null && !validWelcome(blueprint.welcome, blueprint.schemaVersion)) {
+    if (!validPlacement(blueprint.welcomePlacement) || (blueprint.welcome != null && !validWelcome(blueprint.welcome, blueprint.schemaVersion))) {
       throw new Error('This business welcome has unsupported settings. Turn it off or reload Experience Studio before saving.');
     }
     const answer = await send(`${BASE}/me/experience`, {
