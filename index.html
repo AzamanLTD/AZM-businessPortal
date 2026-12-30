@@ -17,7 +17,15 @@
     <script src="/theme-first.js"></script>
   </head>
   <body>
+    <dialog id="load-error" aria-labelledby="load-message" style="max-width:min(90vw,26rem);padding:24px;border-radius:16px;color:var(--text,CanvasText);background:var(--surface,Canvas)">
+      <p id="load-message">Azaman Business couldn’t load this page. Check your connection and reload. Reloading will discard unsaved changes.</p>
+      <form method="dialog" style="display:flex;justify-content:end;gap:16px;margin-top:16px">
+        <button style="min-height:48px;padding:0 12px">Cancel</button>
+        <button type="button" id="reload-page" style="min-height:48px;padding:0 12px;text-decoration:underline">Reload</button>
+      </form>
+    </dialog>
     <div id="root"></div>
+    <script src="/load-recovery.js"></script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

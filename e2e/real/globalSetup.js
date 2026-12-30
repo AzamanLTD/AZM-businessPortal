@@ -30,8 +30,10 @@ async function ensureStaff(owner, person) {
 export default async function setup() {
   if (!enabled) return;
   assertLocal();
-  const health = await fetch(`${API}/health`).then((r) => r.json()).catch(() => null);
-  if (!health || health.database !== 'connected') throw new Error(`No backend answering at ${API} (GET /health).`);
+  const health = await fetch(`${API}/health`, { redirect: 'error' })
+    .then((response) => response.status === 200 ? response.json() : null)
+    .catch(() => null);
+  if (health?.status !== 'healthy') throw new Error(`Backend at ${API} failed GET /health.`);
 
   forgetAll();
   const businesses = {};
