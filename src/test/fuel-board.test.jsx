@@ -78,7 +78,7 @@ describe('the page', () => {
     expect(at('fuel-line-s2-PETROL').getByText('You had it, 15 hours ago. Is that still so?')).toBeTruthy();
     expect(at('fuel-line-s2-DIESEL').getByText('Add a price')).toBeTruthy();
     expect(screen.getByTestId('fuel-waiting').textContent).toContain('1 station needs a word from you');
-    expect(state.request.mock.calls[0]).toEqual(['/api/business-os/fuel/stations', { headers: { 'x-azaman-business': 'b1' } }]);
+    expect(state.request.mock.calls[0]).toEqual(['/api/business-os/fuel/stations', { cache: 'no-store', headers: { 'x-azaman-business': 'b1' } }]);
   });
 
   it('confirms exactly the reviewed lines, including finished fuel and a missing price', async () => {
@@ -315,6 +315,7 @@ describe('the words', () => {
   it('an old word is not confirmed, whatever it was', () => {
     expect(fuelState(said('2026-12-25T22:00:00Z'), 12, now)).toBe('AVAILABLE');
     expect(fuelState(said('2026-12-25T21:59:00Z'), 12, now)).toBe('NOT_CONFIRMED');
+    expect(fuelState(said('2026-12-26T10:05:00Z'), 12, now)).toBe('NOT_CONFIRMED');
     expect(fuelState(said('nonsense'), 12, now)).toBe('NOT_CONFIRMED');
     expect(fuelWords(said('2026-12-25T10:00:00Z', { isAvailable: false }), 12, now)).toBe('It was finished, yesterday. Is that still so?');
   });

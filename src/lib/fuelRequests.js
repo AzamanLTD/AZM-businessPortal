@@ -21,9 +21,11 @@ function belongs(row, businessId) {
 export function fuelRequestsFor(businessId) {
   const send = workplaceRequest(request, businessId);
   return {
-    async list() {
+    async list({ signal } = {}) {
       check(text(businessId));
-      const data = await send('/api/business-os/fuel/requests');
+      const data = await send('/api/business-os/fuel/requests', { cache: 'no-store' });
+      // A shared HTTP retry can finish after the observer has left.
+      if (signal?.aborted) throw signal.reason;
       const rows = data?.requests;
       check(data?.success === true && Array.isArray(rows) && rows.every(row =>
         belongs(row, businessId) && row.status === 'PENDING' && row.acknowledgedAt === null));
@@ -39,7 +41,7 @@ export function fuelRequestsFor(businessId) {
       check(data?.success === true && belongs(receipt, businessId) && receipt.status === 'ACKNOWLEDGED' &&
         date(receipt.acknowledgedAt) && Date.parse(receipt.acknowledgedAt) >= Date.parse(row.createdAt) &&
         Date.parse(receipt.acknowledgedAt) < Date.parse(row.expiresAt) &&
-        ['id', 'locationId', 'reference', 'grade', 'amountGhs', 'createdAt', 'expiresAt'].every(k => receipt[k] === row[k]));
+        ['id', 'locationId', 'station', 'reference', 'grade', 'amountGhs', 'createdAt', 'expiresAt'].every(k => receipt[k] === row[k]));
       return receipt;
     },
   };

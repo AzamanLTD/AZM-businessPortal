@@ -5,6 +5,7 @@ import { Button, Card, Dialog, Input, Select, Skel, Tag } from '@/components/ins
 import QueryFailed from './QueryFailed';
 import { dateText, idTail } from './retailModel';
 import { actionBody, canConnect, dispatchBody, quantityOf, stockTransfers } from './stockTransfers';
+import StockScanner from './StockScanner';
 
 const group = { display: 'grid', gap: 12, overflowWrap: 'anywhere' };
 const row = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 };
@@ -60,6 +61,7 @@ function TransferDialog({ draft, write, commit, close }) {
   const [size, setSize] = useState('');
   const [raw, setRaw] = useState('');
   const [review, setReview] = useState(null);
+  const [scanning, setScanning] = useState(false);
   const from = products.find(p => p.id === fromId);
   const destinations = products.filter(p => canConnect(from, p));
   const to = destinations.find(p => p.id === toId);
@@ -73,6 +75,8 @@ function TransferDialog({ draft, write, commit, close }) {
   const receiving = kind === 'RECEIVE';
   const changed = [400, 404, 409, 422].includes(write.error?.statusCode);
   const retry = write.isError && !changed;
+  const item = transfer ?? from;
+  const countedName = transfer ? name(transfer.productName, transfer.size) : from && name(from.name, size);
 
   function check(event) {
     event.preventDefault();
@@ -86,7 +90,12 @@ function TransferDialog({ draft, write, commit, close }) {
       {transfer && <p className="i-small" style={{ overflowWrap: 'anywhere' }}>
         Transfer {transfer.id} · {dateText(transfer.createdAt, { time: true })}
       </p>}
-      {!review ? <form style={group} onSubmit={check}>
+      {scanning ? <>
+        <strong>{countedName} · {item.barcode}</strong>
+        <span>{transfer ? route(transfer) : from.locationLabel + ' → ' + to.locationLabel}</span>
+        <StockScanner rows={[{ id: item.id, label: countedName, limit: available, barcode: item.barcode }]}
+          cancel={() => setScanning(false)} apply={counts => { setRaw(String(counts[item.id])); setScanning(false); }} />
+      </> : !review ? <form style={group} onSubmit={check}>
         {transfer ? <>
           <strong>{name(transfer.productName, transfer.size)}</strong>
           <span>{route(transfer)}</span>
@@ -108,6 +117,7 @@ function TransferDialog({ draft, write, commit, close }) {
         </>}
         {available === 0 && <span role="alert">The destination is at its stock limit.</span>}
         {available > 0 && <>
+          {!raw && <Button type="button" style={{ minHeight: 48 }} onClick={() => setScanning(true)}>Count by barcode</Button>}
           <Input label="Units" value={raw} inputMode="numeric" autoComplete="off" onChange={e => setRaw(e.target.value)} />
           <span className="i-small">{quantityText(available)} {transfer ? 'remaining' : 'available'}</span>
           {raw && amount === null && <span role="alert">Enter a whole number from 1 to {Math.min(available, 1_000_000)}.</span>}

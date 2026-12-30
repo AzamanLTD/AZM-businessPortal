@@ -1318,7 +1318,9 @@ export function transitStandIn(q, who) {
       proofOfDeliveryUrl: null, waybillNumber: 'W-7K3M9P', code: '482913', tries: 0, createdAt: nowIso(), updatedAt: nowIso(),
     };
     cargo.push(parcel);
-    return ok({ success: true, parcel: parcelRow(parcel), handoverCode: parcel.code });
+    // The home list and request fixtures can use a public trip alias. Echo
+    // the exact ID they selected, as the real intake endpoint does.
+    return ok({ success: true, parcel: { ...parcelRow(parcel), transitTripId: b.transitTripId }, handoverCode: parcel.code });
   }));
 
   // One step, as setStatus does: the same step again changes nothing, a step out of order is a 409, sent back and lost need a reason.
@@ -1386,7 +1388,11 @@ export function transitStandIn(q, who) {
   add('PATCH', /^\/api\/business-os\/transit\/cargo\/([^/]+)$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
     const c = parcelById(m[1]);
     if (!c) return notFound('Parcel not found');
+    if (b.expectedTripId !== c.transitTripId || b.expectedUpdatedAt !== c.updatedAt) {
+      return conflict('The parcel changed.', { code: 'PARCEL_CHANGED' });
+    }
     c.priceGhs = b.priceGhs;
+    c.updatedAt = new Date(Math.max(Date.now(), Date.parse(c.updatedAt) + 1)).toISOString();
     return ok({ success: true, parcel: parcelRow(c) });
   }));
 

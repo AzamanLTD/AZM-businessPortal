@@ -54,6 +54,67 @@ beforeAll(() => stubBrowser());
 afterEach(cleanup);
 
 describe('Shop stock transfers', () => {
+  it('counts the exact barcode within a size and requires review before any branch receipt', async () => {
+    const s = shop({ records: [sent], post: (body, rows) => {
+      rows[0] = partial;
+      return saved(body, partial);
+    } });
+    await open();
+    click('Receive at Madina');
+    await waitFor(() => expect(button('Count by barcode')).toBeVisible());
+    click('Count by barcode');
+    const scan = code => {
+      change('Unit barcode', code);
+      fireEvent.keyDown(screen.getByLabelText('Unit barcode'), { key: 'Enter' });
+    };
+    scan('1234');
+    expect(screen.getByText(/No matching unit/)).toBeVisible();
+    expect(button('Review count')).toBeDisabled();
+    scan('001234');
+    scan('001234');
+    scan('001234');
+    click('Remove one Linen shirt · L');
+    expect(screen.getByText('Linen shirt · L · 2 of 6')).toBeVisible();
+    expect(s.posts()).toHaveLength(0);
+    click('Review count');
+    expect(screen.getByLabelText('Units')).toHaveValue('2');
+    click('Review');
+    expect(s.posts()).toHaveLength(0);
+    click('Confirm receipt');
+    await screen.findByText('Partly in transit');
+    expect(s.posts()).toHaveLength(1);
+    expect(s.posts()[0].body).toEqual({ kind: 'RECEIVE', quantity: 2, expectedRemaining: 6, requestId: uuid });
+    click('Return to Osu');
+    await waitFor(() => expect(button('Count by barcode')).toBeVisible());
+    click('Count by barcode');
+    for (let i = 0; i < 5; i++) scan('001234');
+    expect(screen.getByText(/Already counted the full quantity/)).toBeVisible();
+    expect(screen.getByText('Linen shirt · L · 4 of 4')).toBeVisible();
+    click('Discard scans');
+    expect(screen.getByLabelText('Units')).toHaveValue('');
+    expect(s.posts()).toHaveLength(1);
+  });
+
+  it('requires a destination and a size before dispatch scanning and forgets counts on loss of access', async () => {
+    const s = shop({ as: 'staff', rights: 'retail.view,retail.manage' });
+    await open();
+    click('Send stock');
+    change('From branch', from.locationId);
+    change('Product', from.id);
+    change('To branch and product', to.id);
+    expect(screen.queryByText('Count by barcode')).toBeNull();
+    change('Size', 'L');
+    await waitFor(() => expect(button('Count by barcode')).toBeVisible());
+    click('Count by barcode');
+    change('Unit barcode', from.barcode);
+    click('Count unit');
+    expect(screen.getByText('Linen shirt · L · 1 of 8')).toBeVisible();
+    s.client.setQueryData(rightsKey(s.auth.bizProfile.id, s.auth.user.id), ['retail.view']);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByLabelText('Unit barcode')).toBeNull();
+    expect(s.posts()).toHaveLength(0);
+  });
+
   it.each([{ as: 'admin' }, { as: 'staff', rights: 'retail.view' }, { type: 'RESTAURANT' }])(
     'never requests a transfer list without the resolved shop management role (%o)', async auth => {
       const s = shop(auth);

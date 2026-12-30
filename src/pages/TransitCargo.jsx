@@ -31,6 +31,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
+import { useParcelIntake, intakeReceipt, intakeRefused, checkBoard } from '@/lib/parcelIntake';
 import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
 import ParcelSteps, { ParcelCode } from '@/components/transit/ParcelSteps';
 import WaybillLookup from '@/components/transit/WaybillLookup';
@@ -68,15 +69,15 @@ export default function TransitCargo() {
     /^[a-zA-Z0-9_-]{1,100}$/.test(link.get('requests') || '') ? link.get('requests') : null;
   const { ready, can } = useRights();
   const mayView = can('transit.cargo.view');
-  const mayManage = can('transit.cargo.manage');
+  const mayManage = Boolean(rights.status === 'resolved' && !isAdminView && user?.id && bizProfile?.id && mayView && can('transit.cargo.manage'));
   const mayTrips = can(['transit.trips.view', 'transit.trips.manage']);
 
   const [filterTrip, setFilterTrip] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
-  const [form, setForm] = useState(null);
+  const intake = useParcelIntake(user?.id, bizProfile?.id, mayManage);
+  const { form, setForm, pending: busy } = intake;
   const [formError, setFormError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [made, setMade] = useState(null);
+
 
   const cargoQ = useQuery({
     ...ASK_NOW,
@@ -115,6 +116,7 @@ export default function TransitCargo() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (busy || !mayManage || !form) return;
     const f = form;
     if (!f.transitTripId) { setFormError('Choose the trip that carries it.'); return; }
     if (!f.senderName.trim() || !f.receiverName.trim() || !f.receiverPhone.trim() || !f.description.trim()) {
@@ -130,17 +132,9 @@ export default function TransitCargo() {
     };
     if (f.size) body.size = f.size;
     for (const k of ['senderPhone', 'receiverAddress', 'notes']) if (f[k].trim()) body[k] = f[k].trim();
-    setBusy(true);
-    try {
-      const answer = await cargoApi.create(body);
-      toast.go('Parcel added');
-      setForm(null);
-      if (answer?.handoverCode) setMade(answer);
-      refresh();
-    } catch (err) {
-      setFormError(serverSaid(err, 'The parcel could not be added.'));
-    }
-    setBusy(false);
+    setFormError('');
+    await intake.send(body, err => setFormError(serverSaid(err, 'The parcel could not be added.')),
+      () => toast.go('Parcel added'), refresh);
   };
 
   // ── what is shown ───────────────────────────────────────────────────────
@@ -189,7 +183,7 @@ export default function TransitCargo() {
                       <div className="i-text" style={{ overflowWrap: 'anywhere' }}>{p.description}</div>
                       <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: 'var(--text-2)' }}>
                         <span className="i-num">{toNum(p.weightKg) == null ? '—' : `${toNum(p.weightKg)} kg`}</span>
-                        <ParcelPrice parcel={p} mayManage={mayManage} onSaved={refresh} />
+                        <ParcelPrice businessId={bizProfile?.id} parcel={p} mayManage={mayManage} onSaved={refresh} />
                       </div>
                       {p.waybillNumber && <div className="i-small i-num">{p.waybillNumber}</div>}
                       {p.transitTrip && (
@@ -289,14 +283,15 @@ export default function TransitCargo() {
             <p className="i-section__lede">Each parcel moves one step at a time; the receiver says a code to collect it.</p>
           </div>
           {rights.status === 'resolved' && mayView && user?.id && bizProfile?.id && !isAdminView && (
-            <WaybillLookup key={JSON.stringify([user.id, bizProfile.id])} businessId={bizProfile.id} />
+            <WaybillLookup key={JSON.stringify([user.id, bizProfile.id, mayManage])} businessId={bizProfile.id} mayManage={mayManage} />
           )}
         </div>
         <OutOfDate query={cargoQ} subject="The parcels" />
         {board()}
       </section>
 
-      <Dialog open={Boolean(form)} onClose={() => setForm(null)} title="Add a parcel" width={520}>
+      <Dialog open={Boolean(form || intake.problem)} onClose={intake.close} title="Add a parcel" width={520}>
+        {intake.problem && <FormProblem>{intake.problem}</FormProblem>}
         {form && (
           <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
             {formError && <FormProblem>{formError}</FormProblem>}
@@ -328,14 +323,14 @@ export default function TransitCargo() {
             </label>
             <Input label="Notes (optional)" placeholder="Handling instructions" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             <div style={FOOT}>
-              <Button type="button" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
+              <Button type="button" variant="ghost" disabled={busy} onClick={intake.close}>Cancel</Button>
               <Button type="submit" variant="primary" busy={busy}>Add parcel</Button>
             </div>
           </form>
         )}
       </Dialog>
 
-      <ParcelCode made={made} onDone={() => setMade(null)} />
+      <ParcelCode made={intake.made} onDone={intake.close} />
     </div>
   );
 }
@@ -364,6 +359,7 @@ function RequestDesk({ userId, businessId, tripId, refresh, linkedTrip }) {
 function RequestQueue({ userId, businessId, tripId, close, accepted }) {
   // Remember only the opaque page boundaries, never a stack of contact details.
   const [pages, setPages] = useState([null]);
+  const [uncertain, setUncertain] = useState(false);
   const cursor = pages.at(-1);
   const [selected, setSelected] = useState(null);
   const [reason, setReason] = useState(null);
@@ -380,7 +376,7 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
     ...ASK_NOW, queryKey: ['transit-parcel-requests', userId, businessId, tripId, cursor],
     gcTime: 0, placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await cargoApi.requests(tripId, cursor);
+      const answer = await cargoApi.requests(tripId, cursor, businessId);
       if (!Array.isArray(answer?.requests)) throw new Error('Could not read parcel requests.');
       return { rows: answer.requests, nextCursor: answer.nextCursor };
     },
@@ -398,13 +394,13 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
   const item = rows.find(r => r.id === selected);
   const submit = async (event) => {
     event.preventDefault();
-    if (!item || busy || queue.isFetching) return;
+    if (!item || busy || uncertain || queue.isFetching) return;
     if (reason !== null) {
       if (!reason) return setError('Choose a reason for the sender.');
       setBusy(true);
       setError('');
       try {
-        const answer = await cargoApi.declineRequest(item.id, reason);
+        const answer = await cargoApi.declineRequest(item.id, reason, businessId);
         if (!active.current) return;
         const saved = answer?.request;
         if (answer?.success !== true || saved?.id !== item.id || saved.status !== 'DECLINED' ||
@@ -429,14 +425,20 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
     setError('');
     try {
       const { id, transitTripId, senderName, senderPhone, receiverName, receiverPhone, description, fragile } = item;
-      const answer = await cargoApi.create({
+      const body = {
         parcelRequestId: id, transitTripId, senderName, senderPhone, receiverName, receiverPhone,
         description, fragile, weightKg, priceGhs,
-      });
-      if (!answer?.parcel?.id || !answer.handoverCode) throw new Error('Check the cargo board before trying again.');
+      };
+      const answer = intakeReceipt(await cargoApi.create(body, businessId), body, businessId);
+      if (!answer) throw new Error(checkBoard);
       if (active.current) accepted(answer);
     } catch (err) {
       if (!active.current) return;
+      if (!intakeRefused(err)) {
+        setUncertain(true);
+        setBusy(false);
+        return;
+      }
       setError(serverSaid(err, 'Intake not confirmed. Check the cargo board before trying again.'));
       await queue.refetch();
       setBusy(false);
@@ -445,7 +447,7 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
   return (
     <Dialog open onClose={() => { if (!busy) close(); }} title="Parcel requests" width={520}>
       {error && <FormProblem>{error}</FormProblem>}
-      {queue.isLoading ? <Skel style={{ height: 120 }} /> : queue.isError ?
+      {uncertain ? <FormProblem>{checkBoard}</FormProblem> : queue.isLoading ? <Skel style={{ height: 120 }} /> : queue.isError ?
         <LoadFailed query={queue} subject="parcel requests" /> : item ? (
         <form onSubmit={submit} style={{ display: 'grid', gap: 14, overflowWrap: 'anywhere' }}>
           <strong>{tripLabel(item)}</strong>
