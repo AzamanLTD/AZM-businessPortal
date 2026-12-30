@@ -267,6 +267,35 @@ describe('Trips', () => {
     expect(asked.filter((r) => r.path.endsWith('/report'))).toHaveLength(2);
   }, T);
 
+  it.each([
+    ['unchanged', 'a'.repeat(64), true],
+    ['changed with identical totals', 'b'.repeat(64), false],
+    ['lost', undefined, false],
+    ['malformed', 'bad', false],
+  ])('handles a %s trip review at confirmation', async (_, fresh, allowed) => {
+    let reports = 0;
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (stand) => [tripList(stand), {
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/trips\/([^/]+)\/report$/,
+      answer: (match) => {
+        const body = standInSays('GET', match[0]);
+        body.report.cancellationReview = ++reports === 1 ? 'a'.repeat(64) : fresh;
+        return { status: 200, body };
+      },
+    }] });
+    const at = (await everyMenu()).findIndex(([, items]) => items.includes('Cancel the trip'));
+    await pressInMenu(/^More for /, 'Cancel the trip', at);
+    await screen.findByText('Cancel this trip?');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the trip' }));
+    if (allowed) {
+      await waitFor(() => expect(askedFor('/cancel', 'POST')).toBe(true));
+      expect(asked.find(row => row.path.endsWith('/cancel')).body).toEqual({ cancellationReview: fresh });
+    } else {
+      await screen.findByText(/The trip or its figures changed/);
+      expect(askedFor('/cancel', 'POST')).toBe(false);
+    }
+    expect(reports).toBe(2);
+  }, T);
+
   it('checks the report again before sending a cancellation and stops on a changed fare', async () => {
     let reports = 0;
     open(TransitTrips, '', { route: '/transit', extraRoutes: (stand) => [tripList(stand), {

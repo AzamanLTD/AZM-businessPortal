@@ -35,7 +35,11 @@ async function review(trip, businessId) {
     ![money.sold, money.held, money.released].every(amount) ||
     (money.counterCash !== null && !amount(money.counterCash)) ||
     (direct && ![direct.paid, direct.toCollect].every(amount))) throw new Error(changed);
+  const { cancellationReview } = answer.report;
+  if (cancellationReview !== undefined &&
+    (typeof cancellationReview !== 'string' || !/^[0-9a-f]{64}$/.test(cancellationReview))) throw new Error(changed);
   return {
+    cancellationReview,
     sold: seats.sold, counter: seats.counter, boarded: seats.boarded,
     fares: money.sold, held: money.held, released: money.released, cash: money.counterCash,
     paid: direct?.paid, toCollect: direct?.toCollect, unknown: money.amountUnknown,
@@ -60,7 +64,7 @@ export default function CancelTrip({ trip, businessId, onClose, onDone, refresh 
     mutationFn: async () => {
       const fresh = await review(trip, businessId);
       if (!active.current || JSON.stringify(fresh) !== JSON.stringify(figures)) throw new Error(changed);
-      const result = await transitOpsApi.cancelTrip(trip.id, businessId);
+      const result = await transitOpsApi.cancelTrip(trip.id, businessId, fresh.cancellationReview);
       if (result?.success !== true || result.tripId !== trip.id) throw new Error('The cancellation could not be confirmed. Check the trip again.');
       return result;
     },
