@@ -246,6 +246,42 @@ describe('local Flutter storefront window', () => {
     expect(screen.getByText('Retry app preview')).toBeVisible();
   });
 
+  for (const category of ['RETAIL', 'FOOD_BEVERAGE']) {
+    it.each([
+      ['card', d => { d.sections.forms.card = { style: 'future' }; }],
+      ['calories', d => { d.sections.calories = []; }],
+      ['forms', d => { d.sections.forms = []; }],
+      ['category art', d => { d.sections.categoryArt = false; }],
+      ['selection', d => { d.presentation.selection = ['p', { id: 'q' }]; }],
+      ['position', d => { d.sections.blocks[0].x = Infinity; }],
+      ['header', d => { d.components.header = ['split']; }],
+    ])(`${category} discards the previous painting for a malformed %s`, async (_, change) => {
+      const source = { ...draft(), category };
+      const page = () => <StudioCanvas draft={{ ...source }}>Original editor</StudioCanvas>;
+      const { view, frame, send, post } = await activate(page());
+      send('ready');
+      send('painted', { revision: 1 });
+      expect(frame).toBeVisible();
+      change(source);
+      view.rerender(page());
+      expect(post).toHaveBeenCalledOnce();
+      expect(frame).not.toBeInTheDocument();
+      expect(screen.getByText('Original editor')).toBeVisible();
+      expect(screen.getByText('Retry app preview')).toBeVisible();
+    });
+  }
+
+  it('retains explicit false and zero values without passing through private objects', () => {
+    const source = draft();
+    source.sections.calories = false;
+    source.sections.forms.private = { data: 'private' };
+    source.sections.blocks[0].x = 0;
+    const { experience } = studioDraft(source);
+    expect(experience.sections.calories).toBe(false);
+    expect(experience.sections.blocks[0].x).toBe(0);
+    expect(JSON.stringify(experience)).not.toContain('private');
+  });
+
   it('returns to the editor if loading stalls', () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', () => new Promise(() => {}));
