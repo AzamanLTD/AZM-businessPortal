@@ -145,14 +145,18 @@ function Movement({ row }) {
 }
 
 export default function RetailStockMovements({ enabled = true }) {
+  return enabled ? <StockHistory /> : null;
+}
+
+function StockHistory() {
   const [filter, setFilter] = useState('ALL');
-  const query = useStockMovements(enabled, filter === 'ALL' ? undefined : filter);
+  const query = useStockMovements(true, filter === 'ALL' ? undefined : filter);
   const rows = asList(query.data?.pages).flatMap((p) => asList(p.movements));
 
   let body;
-  if (query.isPending) {
+  if (query.isPending || (query.isFetching && !rows.length)) {
     body = <Card><div style={{ display: 'grid', gap: 10, padding: 20 }}><Skel h={14} /><Skel h={40} /><Skel h={40} /></div></Card>;
-  } else if (query.isError && rows.length === 0) {
+  } else if (query.isError && (!rows.length || [401, 403].includes(query.error?.statusCode))) {
     body = <Card><QueryFailed query={query} what="the stock history" right="retail.view" testId="stock-history-failed" /></Card>;
   } else if (rows.length === 0) {
     body = <Card><Empty icon={History} title="Nothing has moved yet" body="Sales, deliveries and counts appear here as they happen." /></Card>;

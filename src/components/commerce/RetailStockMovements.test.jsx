@@ -14,7 +14,9 @@ const page = (movements, nextCursor = null) => ({ success: true, movements, hasM
 
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><RetailStockMovements /></QueryClientProvider>);
+  const history = (enabled) => <QueryClientProvider client={client}><RetailStockMovements enabled={enabled} /></QueryClientProvider>;
+  const view = render(history(true));
+  return { ...view, client, setEnabled: (enabled) => view.rerender(history(enabled)) };
 }
 afterEach(() => { cleanup(); stockMovements.mockReset(); });
 
@@ -97,6 +99,55 @@ describe('the History tab', () => {
     const row = await screen.findByTestId('stock-movement');
     expect(row.textContent).toContain('Held for an app order');
     expect(row.textContent).not.toContain('Sold');
+  });
+
+  it('renders the last supplied batch even after fifty lines in the Received filter', async () => {
+    const lines = Array.from({ length: 50 }, (_, i) => line({ productId: String(i), change: 1 }));
+    lines.push(line({ name: 'Last delivery', change: 1, receiptTrace: {
+      locationId: 'osu', locationName: 'Osu', batches: [{ quantity: 1, batch: 'End-51' }],
+    } }));
+    stockMovements.mockResolvedValueOnce(page([])).mockResolvedValueOnce(page([
+      move('long', { kind: 'RECEIPT', lines, lineCount: lines.length }),
+    ]));
+    mount();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Received' }));
+    const row = await screen.findByTestId('stock-movement');
+    expect(within(row).getAllByRole('listitem')).toHaveLength(51);
+    expect(row).toHaveTextContent('Batch End-51');
+    expect(stockMovements).toHaveBeenLastCalledWith({ type: 'RECEIPT' });
+  });
+
+  it.each([401, 403])('withdraws older and current receipt details after a %i, even if the next refresh is offline', async (statusCode) => {
+    const lines = [line({ change: 1, receiptTrace: {
+      locationId: 'osu', locationName: 'Osu', batches: [{ quantity: 1, batch: 'Private-1' }],
+    } })];
+    stockMovements.mockResolvedValueOnce(page([move('a', { kind: 'RECEIPT', lines })], 'older'))
+      .mockResolvedValueOnce(page([move('b')], 'oldest'))
+      .mockRejectedValueOnce(Object.assign(new Error('Session changed'), { statusCode }))
+      .mockRejectedValueOnce(new Error('Offline'));
+    const { client } = mount();
+    expect(await screen.findByText(/Batch Private-1/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Show older'));
+    await waitFor(() => expect(screen.getAllByTestId('stock-movement')).toHaveLength(2));
+    fireEvent.click(screen.getByText('Show older'));
+    expect(await screen.findByTestId('stock-history-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('stock-movements')).toBeNull();
+    expect(screen.queryByText('Show older')).toBeNull();
+    await client.refetchQueries({ queryKey: ['retail', 'stock-movements'] });
+    await waitFor(() => expect(stockMovements).toHaveBeenCalledTimes(4));
+    expect(stockMovements).toHaveBeenLastCalledWith({});
+    expect(screen.queryByTestId('stock-movements')).toBeNull();
+    expect(screen.queryByText(/Batch Private-1/)).toBeNull();
+  });
+
+  it('keeps already loaded rows for a network failure and removes them when read access ends', async () => {
+    stockMovements.mockResolvedValueOnce(page([move('a')], 'older')).mockRejectedValueOnce(new Error('Offline'));
+    const { setEnabled } = mount();
+    fireEvent.click(await screen.findByText('Show older'));
+    expect(await screen.findByText(/Older movements could not be loaded/)).toBeInTheDocument();
+    expect(screen.getByTestId('stock-movement')).toBeInTheDocument();
+    setEnabled(false);
+    expect(screen.queryByTestId('stock-movements')).toBeNull();
   });
 
   it('filters on the server and walks its cursor', async () => {

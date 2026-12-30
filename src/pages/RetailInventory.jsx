@@ -109,7 +109,8 @@ function RetailInventoryBoard() {
   const supplierRows = asList(suppliers.data?.suppliers);
   const orderRows = asList(orders.data?.purchaseOrders);
   const countRows = asList(counts.data?.stockCounts);
-  const waiting = orderRows.filter((o) => o.status === 'SUBMITTED').length;
+  const waiting = orders.hasNextPage || (orderRows.length >= 100 && orders.data?.olderOpenCursor === undefined)
+    ? undefined : orderRows.filter((o) => o.status === 'SUBMITTED').length;
   const openCounts = countRows.filter((c) => c.status === 'OPEN').length;
   // A figure is loading until its request has answered (or while the rights
   // are still being found out), and failed when it did not.
@@ -141,8 +142,8 @@ function RetailInventoryBoard() {
           hint={`${fmtCount(supplierRows.filter((s) => s.isActive !== false).length)} active`} {...state(suppliers)}
         />
         <StatCard
-          testId="retail-stat-waiting" label="Waiting for delivery" icon={ShoppingCart} value={fmtCount(waiting)}
-          hint={`${fmtCount(orderRows.length)} purchase order${orderRows.length === 1 ? '' : 's'} in all`} {...state(orders)}
+          testId="retail-stat-waiting" label="Waiting for delivery" icon={ShoppingCart} value={waiting == null ? '—' : fmtCount(waiting)}
+          hint={`${fmtCount(orderRows.length)} purchase order${orderRows.length === 1 ? '' : 's'} shown`} {...state(orders)}
         />
         <StatCard
           testId="retail-stat-counts" label="Open stock counts" icon={ClipboardCheck} value={fmtCount(openCounts)}

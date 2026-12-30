@@ -72,7 +72,7 @@ function StatusTag({ status }) {
 }
 
 // ── Make an order ────────────────────────────────────────────────────────────
-function OrderForm({ suppliers, products, productsNote, onClose }) {
+function OrderForm({ suppliers, products, productsNote, onClose, onDenied }) {
   const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const [supplierId, setSupplierId] = useState('');
@@ -89,7 +89,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
       toast.go(number ? `Purchase order ${number} made` : 'Purchase order made');
       onClose();
     },
-    onError: (error) => setProblem(plainMessage(error, 'The purchase order was not made.')),
+    onError: (error) => refused(error) ? onDenied(error) : setProblem(plainMessage(error, 'The purchase order was not made.')),
   });
 
   const touch = (i, patch) => setLines((all) => all.map((l, at) => (at === i ? { ...l, ...patch } : l)));
@@ -227,7 +227,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
 }
 
 // ── Look at one order; receive or cancel it ──────────────────────────────────
-function OrderDetail({ order, start, canManage, onClose }) {
+function OrderDetail({ order, start, canManage, onClose, onDenied }) {
   const { retailApi } = useRetailClient();
   const inCedis = isCediOrder(order);
   const queryClient = useQueryClient();
@@ -257,7 +257,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
       toast.go(body.status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
       onClose();
     },
-    onError: (error) => setProblem(plainMessage(error, 'The purchase order was not updated.')),
+    onError: (error) => refused(error) ? onDenied(error) : setProblem(plainMessage(error, 'The purchase order was not updated.')),
   });
 
   return (
@@ -362,11 +362,29 @@ function OrderDetail({ order, start, canManage, onClose }) {
   );
 }
 
-export default function RetailPurchaseOrders({ query, suppliers, catalogue, adminView, canManage }) {
+const refused = (error) => [401, 403].includes(error?.statusCode);
+
+export default function RetailPurchaseOrders(props) {
+  const { businessId, userId } = useRetailClient();
+  if (refused(props.query.error)) {
+    return <Card><QueryFailed query={props.query} what="the purchase orders" right="retail.view" /></Card>;
+  }
+  return <OrdersAtWorkplace key={JSON.stringify([businessId, userId])} {...props} />;
+}
+
+function OrdersAtWorkplace({ query, suppliers, catalogue, adminView, canManage }) {
+  const [denial, setDenial] = useState(null);
+  // A cycle can fail while validating a newly fetched page. Only offer
+  // continuation when there is still a verified cursor to retry.
+  const retryOlder = query.isFetchNextPageError && query.hasNextPage;
+  const failed = query.isError && !retryOlder;
   const [making, setMaking] = useState(false);
   const [look, setLook] = useState(null); // { id, start }
   const orders = useMemo(() => asList(query.data?.purchaseOrders), [query.data]);
-  const looked = look ? orders.find((o) => o.id === look.id) : null;
+  const looked = look && !failed ? orders.find((o) => o.id === look.id) : null;
+  if (denial) {
+    return <Card><QueryFailed error={denial} what="purchase order changes" right="retail.manage" /></Card>;
+  }
 
   const activeSuppliers = asList(suppliers.data?.suppliers).filter((s) => s.isActive !== false);
   const products = asList(catalogue.data?.products).filter((p) => p.isActive !== false);
@@ -384,7 +402,7 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
   let body;
   if (query.isPending) {
     body = <Card><div style={{ display: 'grid', gap: 10, padding: 20 }}><Skel h={14} /><Skel h={34} /><Skel h={34} /></div></Card>;
-  } else if (query.isError) {
+  } else if (failed) {
     body = <Card><QueryFailed query={query} what="the purchase orders" right="retail.view" /></Card>;
   } else if (orders.length === 0) {
     body = <Card><Empty icon={FileText} title="No purchase orders yet" body="Make an order to buy stock from one of your suppliers." /></Card>;
@@ -416,7 +434,7 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
           <h2 className="i-h2">Purchase orders</h2>
           <p className="i-section__lede">
             Orders for stock from your suppliers. Receiving one adds its quantities to stock for the lines tied to a product.
-            {orders.length >= 100 && ' The latest 100 are shown.'}
+            {orders.length >= 100 && ' Beyond the latest 100, only open orders are listed.'}
           </p>
         </div>
         {canManage && (
@@ -425,11 +443,18 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
       </div>
       {canManage && cannotMake && <div className="i-failed i-failed--inline" role="status" data-testid="po-cannot-make">{cannotMake}</div>}
       {body}
+      {retryOlder && (
+        <div className="i-small" role="alert">Earlier open orders could not be loaded. Try again.</div>
+      )}
+      {query.hasNextPage && !failed && (
+        <div><Button size="sm" busy={query.isFetchingNextPage} disabled={query.isFetching}
+          onClick={() => query.fetchNextPage()}>Show earlier open orders</Button></div>
+      )}
       <Dialog open={making} onClose={() => setMaking(false)} title="Make purchase order" width={620}>
-        {making && <OrderForm suppliers={activeSuppliers} products={products} productsNote={productsNote} onClose={() => setMaking(false)} />}
+        {making && <OrderForm suppliers={activeSuppliers} products={products} productsNote={productsNote} onClose={() => setMaking(false)} onDenied={setDenial} />}
       </Dialog>
       <Dialog open={!!looked} onClose={() => setLook(null)} title={looked ? `Purchase order ${looked.poNumber}` : 'Purchase order'} width={620}>
-        {looked && <OrderDetail key={`${looked.id}-${look.start}`} order={looked} start={look.start} canManage={canManage && !query.isError} onClose={() => setLook(null)} />}
+        {looked && <OrderDetail key={`${looked.id}-${look.start}`} order={looked} start={look.start} canManage={canManage} onClose={() => setLook(null)} onDenied={setDenial} />}
       </Dialog>
     </section>
   );
