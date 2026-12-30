@@ -63,6 +63,9 @@ describe('stock shared between the portal and the app', () => {
     const saved = await product();
     expect(saved).toMatchObject({ priceGhs: '12.50', stockQty: 10, barcode: BARCODE });
     expect(reservedUnits(saved, await retailApi.reservedStock())).toBe(0);
+    const snapshot = await retailApiFor('shop-lab').stockOverview({ q: BARCODE });
+    expect(snapshot.businessProfileId).toBe('shop-lab');
+    expect(snapshot.items).toMatchObject([{ id: made.id, stockQty: 10, reservedQty: 0, incomingQty: 0, draftIncomingQty: 0 }]);
     await retailApi.createStockCount({ notes: 'Evening count' });
     const { count, line } = await openCount();
     await retailApi.updateStockCountItem(count.id, line.id, { countedQty: 10, systemQty: 10 });
@@ -164,6 +167,9 @@ describe('stock shared between the portal and the app', () => {
     // Each job shows its own shelf, there and back. Unnamed means the first job.
     for (const [place, stock] of [[FIRST, 8], [SECOND, 20], [FIRST, 8]]) {
       expect(await at(place, shelf)).toEqual([[soap(place), stock]]);
+      const snapshot = await at(place, () => retailApiFor(workplace).stockOverview({ q: '6034000000024' }));
+      expect(snapshot.businessProfileId).toBe(place);
+      expect(snapshot.items.map(i => [i.id, i.stockQty])).toEqual([[soap(place), stock]]);
       expect((await at(place, () => retailApiFor(workplace).reservedStock())).items.map((i) => [i.id, i.stockQty])).toEqual([[soap(place), stock]]);
     }
     expect(await shelf()).toEqual([[soap(FIRST), 8]]);
