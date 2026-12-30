@@ -159,7 +159,7 @@ export function useRights() {
   const { hasPermission, status } = usePermission();
   const ready = status !== 'unresolved';
   const can = useCallback((keys) => (status === 'unavailable' ? true : hasPermission(keys)), [hasPermission, status]);
-  return { ready, can };
+  return { ready, can, status };
 }
 
 // ── seat grids (TransitSeatMap.layout) ──────────────────────────────────────

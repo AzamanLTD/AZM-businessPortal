@@ -264,6 +264,61 @@ describe('Trips', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel the trip' }));
     await waitFor(() => expect(askedFor('/cancel', 'POST')).toBe(true));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/^Trip cancelled\. 2 booking\(s\) refunded/)));
+    expect(asked.filter((r) => r.path.endsWith('/report'))).toHaveLength(2);
+  }, T);
+
+  it('checks the report again before sending a cancellation and stops on a changed fare', async () => {
+    let reports = 0;
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (stand) => [tripList(stand), {
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/trips\/([^/]+)\/report$/,
+      answer: (match) => {
+        const body = standInSays('GET', match[0]);
+        body.report.money.held = ++reports === 1 ? '0.00' : '35.00';
+        return { status: 200, body };
+      },
+    }] });
+    const at = (await everyMenu()).findIndex(([, items]) => items.includes('Cancel the trip'));
+    await pressInMenu(/^More for /, 'Cancel the trip', at);
+    await screen.findByText('Cancel this trip?');
+    expect(screen.getByText(/Held by Azaman/).textContent).toContain('GH₵ 0.00');
+    expect(screen.getByText(/Cash at the counter/).textContent).toContain('Cash at the counter —');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the trip' }));
+    await screen.findByText(/The trip or its figures changed/);
+    expect(reports).toBe(2);
+    expect(askedFor('/cancel', 'POST')).toBe(false);
+  }, T);
+
+  it('cannot cancel using a report with missing held fares', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (stand) => [tripList(stand), {
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/trips\/([^/]+)\/report$/,
+      answer: (match) => {
+        const body = standInSays('GET', match[0]);
+        delete body.report.money.held;
+        return { status: 200, body };
+      },
+    }] });
+    const at = (await everyMenu()).findIndex(([, items]) => items.includes('Cancel the trip'));
+    await pressInMenu(/^More for /, 'Cancel the trip', at);
+    await screen.findByText(/The trip or its figures changed/);
+    expect(screen.getByRole('button', { name: 'Cancel the trip' })).toBeDisabled();
+    expect(askedFor('/cancel', 'POST')).toBe(false);
+  }, T);
+
+  it('allows deletion only when the seat count is explicitly zero', async () => {
+    const trips = [null, 0].map((seats, i) => ({
+      id: String(i), routeName: 'Route ' + i, status: 'SCHEDULED', departureAt: '2026-12-30T10:00:00Z',
+      _count: { bookings: 0, seats },
+    }));
+    open(TransitTrips, '', { route: '/transit', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/,
+      answer: () => ({ status: 200, body: { success: true, trips } }),
+    }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Route 0' }));
+    expect(screen.getByText('Seat count unknown').closest('button').disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await pressInMenu('Route 1', 'Delete');
+    expect(await screen.findByText('Delete this trip?')).toBeTruthy();
+    expect(askedFor('/business/trips/', 'DELETE')).toBe(false);
   }, T);
 
   it('keeping the trip sends nothing', async () => {
@@ -1030,6 +1085,43 @@ describe('Drivers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move the trip now' }));
     await waitFor(() => expect(askedFor('/irops/reassign', 'POST')).toBe(true));
     expect(asked.find((r) => r.path.endsWith('/irops/reassign')).body).toEqual({ sourceTripId: trip.id, targetVehicleId: coaster.id });
+    await screen.findByText(/Delivery could not be confirmed/);
+    expect(screen.getByText(/Not reached —/)).toBeTruthy();
+    expect(screen.getByText(/Seat changes were not reported/)).toBeTruthy();
+  }, T);
+
+  it('keeps each group seat and missed notice visible to the manager only in this store', async () => {
+    const home = install('', () => [{
+      verb: 'POST', pattern: /^\/api\/business-os\/transit\/irops\/reassign$/,
+      answer: () => ({ status: 200, body: {
+        success: true, newTripId: 'trip-replaced', passengersTold: 0, passengersToldBySms: 1, passengersNotReached: 2,
+        seatChanges: [{ bookingId: 'group-a', from: '1A', to: '2A' }, { bookingId: 'group-a', from: '1B', to: '2B' }],
+      } }),
+    }]);
+    const client = new QueryClient();
+    const page = (id) => (
+      <QueryClientProvider client={client}>
+        <AuthContext.Provider value={{ authed: true, user: home.user, bizProfile: { ...home.bizProfile, id } }}>
+          <LazyMotion features={domAnimation}><MemoryRouter><TransitDrivers /></MemoryRouter></LazyMotion>
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+    const view = render(page(home.bizProfile.id));
+    await screen.findAllByText('kofi_boateng');
+    fireEvent.click(screen.getByRole('button', { name: /Emergency reassign/ }));
+    const trip = standInSays('GET', '/api/business-os/transit/trips').find((t) => t.status === 'BOARDING');
+    const vehicle = standInSays('GET', '/api/business-os/transit/fleet').fleet.find((v) => v.model === 'Coaster');
+    fireEvent.change(await screen.findByLabelText('Trip to move'), { target: { value: trip.id } });
+    fireEvent.change(await screen.findByLabelText('Replacement vehicle'), { target: { value: vehicle.id } });
+    fireEvent.click(screen.getByRole('button', { name: 'Move the trip now' }));
+    await screen.findByText('trip-replaced');
+    expect(screen.getByText(/Not reached 2/).textContent).toContain('App notices sent 0');
+    expect(screen.getAllByText('group-a')).toHaveLength(2);
+    expect(screen.getByText('2A')).toBeTruthy();
+    expect(screen.getByText('2B')).toBeTruthy();
+    view.rerender(page('second-store'));
+    expect(screen.queryByText('trip-replaced')).toBeNull();
+    expect(screen.queryByText('group-a')).toBeNull();
   }, T);
 
   it('staff who may only manage drivers get no emergency button and no fleet request', async () => {

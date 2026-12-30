@@ -21,6 +21,7 @@ import { transitOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, Dialog, Empty, PageHead, Select, Skel, StatCard, Tag } from '@/components/instrument';
 import { Pair, Row, Rows, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
+import { useAuth } from '@/lib/AuthContext';
 import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import { clock, humanize, isOpenTrip, localDay, serverSaid, useRights, vehicleName, when } from '@/lib/transitView';
 
@@ -43,11 +44,51 @@ const FACT = { display: 'flex', alignItems: 'flex-start', gap: 6 };
 const ICON = { flex: 'none', color: 'var(--text-3)', marginTop: 1 };
 
 export default function TransitDrivers() {
+  const { user, bizProfile, isAdminView, switching, authed } = useAuth();
+  const { ready, can, status } = useRights();
+  const businessId = bizProfile?.id;
+  const mayReassign = Boolean(authed && user?.id && businessId && !switching && !isAdminView &&
+    status === 'resolved' && can('transit.trips.manage') && can('transit.drivers.manage'));
+  // Switching stores or losing the management grant also discards the private
+  // result and detaches any pending mutation from the newly opened desk.
+  const scope = JSON.stringify([businessId, user?.id, mayReassign]);
+  return <Drivers key={scope} scope={scope} businessId={businessId} ready={ready} mayView={can('transit.drivers.manage')}
+    mayFleet={can('transit.fleet.view')} mayReassign={mayReassign} />;
+}
+
+const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : '—';
+
+function ReassignmentSummary({ result, dismiss }) {
+  const missed = count(result.passengersNotReached);
+  const changes = Array.isArray(result.seatChanges) ? result.seatChanges : null;
+  return (
+    <Dialog open onClose={dismiss} title="Replacement trip" width={540}>
+      <div style={{ display: 'grid', gap: 14, overflowWrap: 'anywhere' }}>
+        <p>Trip reference <Code>{result.newTripId || '—'}</Code></p>
+        <p>App notices sent {count(result.passengersTold)} · Text messages queued {count(result.passengersToldBySms)} · Not reached {missed}</p>
+        {missed !== 0 && <Notice tone="hold" role="status">
+          {missed === '—' ? 'Delivery could not be confirmed.' : 'Some notices did not get through.'} Check the passenger list and confirm the new coach and seats with passengers before departure.
+        </Notice>}
+        <h3 className="i-h3">Seat changes</h3>
+        {changes === null ? <p>— Seat changes were not reported.</p> : !changes.length ? <p>No seats changed.</p> : (
+          <Rows name="Seat changes" dots={false} head={['Booking', 'Previous seat', 'New seat']}>
+            {changes.map((change, i) => (
+              <Row key={i}>
+                <Who noFace name={change?.bookingId || '—'} />
+                <Pair main={change?.from ?? '—'} />
+                <Pair main={change?.to ?? '—'} />
+              </Row>
+            ))}
+          </Rows>
+        )}
+        <Button onClick={dismiss}>Close summary</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function Drivers({ scope, businessId, ready, mayView, mayFleet, mayReassign }) {
   const qc = useQueryClient();
-  const { ready, can } = useRights();
-  const mayView = can('transit.drivers.manage');
-  const mayReassign = can('transit.trips.manage');
-  const mayFleet = can('transit.fleet.view');
 
   const [reassignOpen, setReassignOpen] = useState(false);
   const [form, setForm] = useState({ sourceTripId: '', targetVehicleId: '' });
@@ -58,9 +99,10 @@ export default function TransitDrivers() {
   const to = localDay(DAYS_AHEAD);
   const rosterQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-roster', from, to],
+    queryKey: ['transit-roster', from, to, scope],
+    placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await transitOpsApi.drivers({ startDate: from, endDate: to });
+      const answer = await transitOpsApi.drivers({ startDate: from, endDate: to }, businessId);
       if (!answer || !Array.isArray(answer.roster)) throw new Error('The answer about the roster could not be read.');
       return answer.roster;
     },
@@ -71,9 +113,10 @@ export default function TransitDrivers() {
 
   const fleetQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-fleet-for-reassign'],
+    queryKey: ['transit-fleet-for-reassign', scope],
+    placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await transitOpsApi.fleet();
+      const answer = await transitOpsApi.fleet(businessId);
       if (!answer || !Array.isArray(answer.fleet)) throw new Error('The answer about the fleet could not be read.');
       return answer.fleet;
     },
@@ -106,13 +149,17 @@ export default function TransitDrivers() {
   };
 
   const reassign = useMutation({
-    ...SEND_NOW,
-    mutationFn: (body) => transitOpsApi.iropsReassign(body),
-    onSuccess: (answer) => {
-      toast.go(answer?.message || 'Trip reassigned');
+    ...SEND_NOW, gcTime: 0,
+    mutationFn: async (body) => {
+      const answer = await transitOpsApi.iropsReassign(body, businessId);
+      if (answer?.success !== true) throw new Error('Check the roster before trying again. The move could not be confirmed.');
+      return answer;
+    },
+    onSuccess: () => {
       setReassignOpen(false);
       setForm({ sourceTripId: '', targetVehicleId: '' });
       refresh();
+      qc.invalidateQueries({ queryKey: ['transit-trips'] });
     },
     onError: (e) => setProblem(serverSaid(e, 'The trip could not be reassigned.')),
   });
@@ -221,7 +268,10 @@ export default function TransitDrivers() {
     );
   };
 
+  const canSubmit = mayReassign && mayFleet && !rosterQ.isError && !fleetQ.isError && sourceTrip &&
+    vehicles.some((vehicle) => vehicle.id === form.targetVehicleId);
   const submitReassign = () => {
+    if (!canSubmit || reassign.isPending) return;
     setProblem('');
     reassign.mutate({ sourceTripId: form.sourceTripId, targetVehicleId: form.targetVehicleId });
   };
@@ -257,7 +307,8 @@ export default function TransitDrivers() {
 
       {ahead()}
 
-      <Dialog open={reassignOpen} onClose={() => setReassignOpen(false)} title="Emergency reassign" width={480}>
+      {mayReassign && reassign.isSuccess && <ReassignmentSummary result={reassign.data} dismiss={reassign.reset} />}
+      <Dialog open={mayReassign && reassignOpen} onClose={reassign.isPending ? undefined : () => setReassignOpen(false)} title="Emergency reassign" width={480}>
         <div style={{ display: 'grid', gap: 14 }}>
           <Notice tone="stop" icon={AlertCircle}>
             This cancels the trip you choose and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.
@@ -287,8 +338,8 @@ export default function TransitDrivers() {
                   />
                 )}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-            <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
-            <Button variant="danger" busy={reassign.isPending} disabled={rosterQ.isError || fleetQ.isError || !form.sourceTripId || !form.targetVehicleId} onClick={submitReassign}>Move the trip now</Button>
+            <Button variant="ghost" disabled={reassign.isPending} onClick={() => setReassignOpen(false)}>Go back</Button>
+            <Button variant="danger" busy={reassign.isPending} disabled={!canSubmit} onClick={submitReassign}>Move the trip now</Button>
           </div>
         </div>
       </Dialog>
