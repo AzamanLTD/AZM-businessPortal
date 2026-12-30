@@ -12,14 +12,14 @@ vi.mock('@/lib/toast', () => ({ toast: { go: (...args) => notify(...args) } }));
 
 const branch = { locationId: 'osu', locationName: 'Osu' };
 const rice = { id: 'item1', productId: 'p', productName: 'Rice', quantity: 3, unitsPerPack: 6, receiptTrace: branch };
-function open() {
+function open(allowSerials = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const page = (line, canManage = true) => (
     <QueryClientProvider client={client}>
       <AuthContext.Provider value={{ user: { id: 1 }, bizProfile: { id: 'shop' } }}>
         <RetailPurchaseOrders
           query={{ data: { purchaseOrders: [{ id: 'po', poNumber: 'ABC', supplierId: 'supplier', status: 'SUBMITTED', items: [line] }] } }}
-          suppliers={{}} catalogue={{}} canManage={canManage}
+          suppliers={{}} catalogue={{}} canManage={canManage} allowSerials={allowSerials}
         />
       </AuthContext.Provider>
     </QueryClientProvider>
@@ -189,5 +189,72 @@ describe('the supplier receipt', () => {
     refresh(rice, false);
     expect(screen.queryByText('Receive and add to stock')).toBeNull();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('record serial numbers', () => {
+  const numbered = { ...rice, receiptTrace: { ...branch, serialsAllowed: true } };
+  function enter() {
+    const refresh = open(true);
+    expect(screen.queryByText(/Serial numbers/)).toBeNull();
+    refresh(numbered);
+    change('Packs of Rice that came', '2');
+    fireEvent.click(screen.getByText(/Serial numbers · Osu/));
+    change('Serial numbers for Rice', '01\n02');
+    expect(submit()).toBeDisabled();
+    change('Serial numbers for Rice', Array.from({ length: 12 }, (_, i) => 'N' + i).join('\n'));
+    expect(submit()).toBeEnabled();
+    return refresh;
+  }
+
+  it('only confirms after all twelve unpacked units are returned in order', async () => {
+    update.mockImplementationOnce(async (_, body) => ({ ...result, receiptTrace: body.receiptTrace }));
+    enter();
+    fireEvent.click(submit());
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('ABC received'));
+    expect(update.mock.calls[0][1].receiptTrace.item1).toEqual({
+      locationId: 'osu', serialNumbers: Array.from({ length: 12 }, (_, i) => 'N' + i),
+    });
+  });
+
+  it('cannot claim success if the receipt dropped serials', async () => {
+    update.mockResolvedValueOnce({ ...result, receiptTrace: { item1: { locationId: 'osu' } } });
+    enter();
+    fireEvent.click(submit());
+    expect(await screen.findByTestId('po-error')).toHaveTextContent(/stock history/);
+    expect(notify).not.toHaveBeenCalled();
+    expect(screen.queryByText('Receive and add to stock')).toBeNull();
+  });
+
+  it('keeps the form available after a confirmed duplicate but never resends by itself', async () => {
+    update.mockRejectedValueOnce({ statusCode: 409, code: 'SERIAL_ALREADY_RECEIVED' });
+    enter();
+    fireEvent.click(submit());
+    expect(await screen.findByTestId('po-error')).toHaveTextContent(/original receipt/);
+    expect(submit()).toBeEnabled();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it.each([{ productId: 'other' }, { unitsPerPack: 9 }, { receiptTrace: branch },
+    { receiptTrace: { ...numbered.receiptTrace, locationId: 'other' } }])('does not carry identifiers onto changed lines (%o)', patch => {
+    const refresh = enter();
+    refresh({ ...numbered, ...patch });
+    expect(screen.getByRole('alert')).toHaveTextContent('order or product list changed');
+    expect(screen.queryByText('Receive and add to stock')).toBeNull();
+    fireEvent.click(screen.getByText('Discard count and check again'));
+    expect(screen.queryByDisplayValue(/N11/)).toBeNull();
+  });
+
+  it('hides serials without the stock grant and clears them if the worker loses access', () => {
+    const refresh = open();
+    refresh(numbered);
+    expect(screen.queryByText(/Serial numbers · Osu/)).toBeNull();
+    cleanup();
+    const changePermission = enter();
+    changePermission(numbered, false);
+    expect(screen.queryByDisplayValue(/N11/)).toBeNull();
+    changePermission(numbered, true);
+    expect(screen.queryByDisplayValue(/N11/)).toBeNull();
   });
 });

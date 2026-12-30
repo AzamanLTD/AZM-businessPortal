@@ -1,5 +1,5 @@
 // Run explicitly with VITE_API_URL=http://127.0.0.1:53119, SHOP_LAB=1 and
-// SHOP_STEP=stock, count, deliver or switch. See test-support/shop-loopback.md in the backend.
+// SHOP_STEP=stock, count, deliver, switch, serial-receive or serial-dispatch. See test-support/shop-loopback.md in the backend.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { products, productsFor } from '../lib/api';
 import { request } from '../lib/apiCore';
@@ -8,7 +8,9 @@ import { myShiftApi } from '../lib/myShiftApi';
 import { receiptAmounts } from '../lib/posCheckout';
 import { isOutOfStock } from '../lib/productsModel';
 import { countLine, reservedUnits } from '../components/commerce/retailModel';
+import { confirmsDelivery, deliveryOf } from '../components/commerce/WhatCame';
 import { wholeCatalogue } from '../components/commerce/retailQueries';
+import { dispatchBody, stockTransfers } from '../components/commerce/stockTransfers';
 import { tillTax } from '../pages/POS';
 
 const ORIGIN = 'http://127.0.0.1:53119';
@@ -135,6 +137,53 @@ describe('stock shared between the portal and the app', () => {
     await expect(retailApi.updatePurchaseOrder(purchaseOrder.id, { status: 'SUBMITTED' })).rejects.toMatchObject({ statusCode: 400 });
     expect((await product()).stockQty).toBe(12);
   });
+
+  // Fresh fixture with SHOP_SERIALS=1. Follow with the app's serial-lookup.
+  it.runIf(step === 'serial-receive')('records two physical units for the app in one of two shops', async () => {
+    user = SWITCHER;
+    workplace = FIRST;
+    const shop = retailApiFor(FIRST);
+    const productId = FIRST + '-soap';
+    const { supplier } = await shop.createSupplier({ name: 'Local serial supplier' });
+    const { purchaseOrder } = await shop.createPurchaseOrder({
+      supplierId: supplier.id,
+      items: [{ productId, productName: 'Black soap 100g', quantity: 2, unitCostGhs: '4.00' }],
+    });
+    const order = (await shop.listPurchaseOrders()).purchaseOrders.find(o => o.id === purchaseOrder.id);
+    const [line] = order.items;
+    expect(line.receiptTrace).toMatchObject({ locationId: FIRST + '-branch', serialsAllowed: true });
+    const serialNumbers = ['Lab 001', 'Lab 002'];
+    const entry = { receiptTrace: { locationId: line.receiptTrace.locationId, serialText: serialNumbers.join('\n') } };
+    const { ready, body } = deliveryOf(order.items, { [line.id]: entry });
+    expect(ready).toBe(true);
+    expect(body.receiptTrace[line.id].serialNumbers).toEqual(serialNumbers);
+    const saved = await shop.updatePurchaseOrder(order.id, body);
+    expect(confirmsDelivery(saved, order.id, body)).toBe(true);
+    // A response from an older server cannot acknowledge these serials.
+    expect(confirmsDelivery({ ...saved, receiptTrace: undefined }, order.id, body)).toBe(false);
+    expect((await shop.lookupReceivedSerial('lab 001')).receipt).toMatchObject({
+      serialNumber: 'Lab 001', productId, locationId: FIRST + '-branch', poNumber: order.poNumber,
+    });
+    workplace = SECOND;
+    await expect(retailApiFor(SECOND).lookupReceivedSerial('Lab 001')).rejects.toMatchObject({
+      statusCode: 404, code: 'SERIAL_NOT_FOUND',
+    });
+  }, 20000);
+
+  it.runIf(step === 'serial-dispatch')('sends two scanned units to another branch for mobile review', async () => {
+    user = SWITCHER;
+    workplace = FIRST;
+    const api = stockTransfers(FIRST);
+    const board = await api.read({});
+    expect(board.serialsAllowed).toBe(true);
+    const source = board.products.find(p => p.sku === 'SOAP-A');
+    const target = board.products.find(p => p.sku === 'SOAP-B');
+    expect([source.stockQty, target.stockQty]).toEqual([10, 0]);
+    const body = dispatchBody(source, target, null, 2, ['Lab 002', 'LAB 001']);
+    const sent = await api.commit({ body });
+    expect(sent).toMatchObject({ remainingQty: 2, serialsRequired: true });
+    expect(await api.commit({ body })).toEqual(sent);
+  }, 20000);
 
   it.runIf(step === 'switch')('keeps the stock of one person’s two jobs apart', async () => {
     user = SWITCHER;

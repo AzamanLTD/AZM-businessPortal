@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input } from '@/components/instrument';
 import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
+import { trimSerial, validSerial } from './receiptSerials';
 import { useRetailClient } from './retailQueries';
 
 const target = { minHeight: 48 };
@@ -47,7 +48,88 @@ export function shelfCount(row) {
   return count(total) ? fmtCount(total) : '—';
 }
 
+function receiptDate(iso) {
+  return new Date(iso).toLocaleString('en-GB', {
+    timeZone: 'Africa/Accra', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }) + ' GMT';
+}
+
+function SerialReceipt() {
+  const { businessId, retailApi } = useRetailClient();
+  const [input, setInput] = useState('');
+  const [result, setResult] = useState(null);
+  const request = useRef(0);
+  const serial = trimSerial(input);
+  const valid = validSerial(serial);
+
+  // No query key, URL, persistent cache or automatic retry contains a serial.
+  // Editing the field retires even a late reply for the same serial.
+  async function lookup(event) {
+    event.preventDefault();
+    if (!valid || result?.loading) return;
+    const turn = ++request.current;
+    setResult({ loading: true });
+    try {
+      const data = await retailApi.lookupReceivedSerial(serial);
+      if (turn !== request.current) return;
+      const row = data?.receipt;
+      if (data?.success !== true || data.businessProfileId !== businessId ||
+          !validSerial(row?.serialNumber) || row.serialNumber.toUpperCase() !== serial.toUpperCase() ||
+          ![row.productId, row.productName, row.locationId, row.locationName, row.poNumber, row.receivedAt]
+            .every(value => typeof value === 'string' && value.trim()) || !Number.isFinite(Date.parse(row.receivedAt))) {
+        setResult({ message: 'The receipt could not be verified. Check again.' });
+        return;
+      }
+      setResult({ row });
+    } catch (error) {
+      if (turn !== request.current) return;
+      const message = error?.statusCode === 404 && error.code === 'SERIAL_NOT_FOUND'
+        ? 'No receipt for this serial number in this shop.'
+        : [401, 403].includes(error?.statusCode) ? 'Shop-wide stock access is required to check serial numbers.'
+          : 'Serial lookup is unavailable. Try again later.';
+      setResult({ message });
+    }
+  }
+  const row = result?.row;
+  return (
+    <>
+      <form onSubmit={lookup} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 8 }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+          <Input style={target} label="Serial number" placeholder="Type or scan a serial number"
+            autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+            value={input} onChange={event => { request.current++; setResult(null); setInput(event.target.value); }} />
+        </div>
+        <Button style={target} type="submit" disabled={!valid || result?.loading}>Find receipt</Button>
+      </form>
+      {serial && !valid && <p role="status">Use up to 64 printable ASCII characters.</p>}
+      {result?.loading && <p role="status">Checking receipts…</p>}
+      {result?.message && <p role="status">{result.message}</p>}
+      {row && <div className="i-well" style={{ padding: 12, overflowWrap: 'anywhere' }} role="status">
+        <strong>{row.productName}</strong>
+        <div className="i-code" style={{ whiteSpace: 'pre-wrap' }}>{row.serialNumber}</div>
+        <p>Received at {row.locationName} · {row.poNumber} · {receiptDate(row.receivedAt)}</p>
+        <div className="i-small">Original delivery only. Stock and ownership may have changed.</div>
+      </div>}
+    </>
+  );
+}
+
 export default function RetailAvailability() {
+  const [serial, setSerial] = useState(false);
+  return (
+    <section className="i-section" aria-label="Product availability">
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+        <Button style={target} variant={serial ? 'ghost' : 'default'} aria-pressed={!serial}
+          onClick={() => setSerial(false)}>Stock levels</Button>
+        <Button style={target} variant={serial ? 'default' : 'ghost'} aria-pressed={serial}
+          onClick={() => setSerial(true)}>Serial receipt</Button>
+      </div>
+      {serial ? <SerialReceipt /> : <StockSearch />}
+    </section>
+  );
+}
+
+function StockSearch() {
   const { businessId, userId, retailApi } = useRetailClient();
   const [input, setInput] = useState('');
   const [search, setSearch] = useState(null);
@@ -66,7 +148,7 @@ export default function RetailAvailability() {
     else setSearch({ q: term, trail: [] });
   };
   return (
-    <section className="i-section" aria-label="Product availability">
+    <>
       <form onSubmit={lookup} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 8 }}>
         <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <Input style={target} label="Product, SKU or barcode" placeholder="Type a name or scan a code" maxLength={100}
@@ -94,6 +176,6 @@ export default function RetailAvailability() {
             {page.data.next && <Button style={target} onClick={() => setSearch({ q, trail: [...trail, page.data.next] })}>Next products</Button>}
           </div>}
         </>)}
-    </section>
+    </>
   );
 }

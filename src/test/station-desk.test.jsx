@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({ get: vi.fn(), id: 'BIZ-1', manager: false, adm
 vi.mock('@/lib/api', () => ({ locations: { getPublic: state.get } }));
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ bizProfile: { bizId: state.id }, isAdminView: state.admin }) }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ hasPermission: (p) => state.manager && p === 'locations.manage' }) }));
-afterEach(() => { cleanup(); state.get.mockReset(); state.id = 'BIZ-1'; state.manager = state.admin = false; });
+afterEach(() => { cleanup(); vi.useRealTimers(); state.get.mockReset(); state.id = 'BIZ-1'; state.manager = state.admin = false; });
 const station = { id: 'one', label: 'Osu', address: 'Oxford Street', latitude: 5.55, longitude: -0.17, phoneNumber: '+233 30 212 3456' };
 const data = (place) => ({ success: true, locations: [place] });
 function open() {
@@ -30,6 +30,24 @@ it('staff can see special hours, call and get directions without station edit ac
   expect(screen.getByText(/Call /).getAttribute('href')).toBe('tel:+233302123456');
   expect(screen.getByText('Directions').getAttribute('href')).toContain('destination=5.55,-0.17');
   expect(screen.queryByText(/Edit station/)).toBeNull();
+});
+it('keeps last night’s special opening on its own branch until closing, even on a closed date', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2027-01-01T00:59:59Z'));
+  const closed = { date: '2027-01-01', isClosed: true };
+  const overnight = { date: '2026-12-31', isClosed: false, openTime: '22:00', closeTime: '01:00' };
+  state.get.mockResolvedValue({ success: true, locations: [
+    { ...station, upcomingHoursExceptions: [closed] },
+    { id: 'two', label: 'Tema', previousHoursException: overnight, upcomingHoursExceptions: [closed] },
+  ] });
+  open();
+  const selected = (await screen.findByText('Tema')).closest('section');
+  expect(selected).toHaveTextContent('Yesterday’s special hours until 01:00 · No new shift today');
+  expect(screen.getByText('Osu').closest('section')).toHaveTextContent('Special hours today · Closed');
+  vi.setSystemTime(new Date('2027-01-01T01:00:00Z'));
+  fireEvent(document, new Event('visibilitychange'));
+  expect(selected).toHaveTextContent('Special hours today · Closed');
+  expect(state.get).toHaveBeenCalledTimes(1);
 });
 it('no pin or number is invented and no opening claim is made without exceptions', async () => {
   state.manager = true;

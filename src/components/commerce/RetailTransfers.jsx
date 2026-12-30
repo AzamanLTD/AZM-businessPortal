@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { Button, Card, Dialog, Input, Select, Skel, Tag } from '@/components/instrument';
+import { Button, Card, Dialog, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
 import QueryFailed from './QueryFailed';
 import { dateText, idTail } from './retailModel';
 import { actionBody, canConnect, dispatchBody, quantityOf, stockTransfers } from './stockTransfers';
+import { serialLines, serialProblem } from './receiptSerials';
 import StockScanner from './StockScanner';
 
 const group = { display: 'grid', gap: 12, overflowWrap: 'anywhere' };
@@ -29,6 +30,21 @@ function status(t) {
   return 'Closed after return';
 }
 
+function refusalMessage(code) {
+  switch (code) {
+    case 'SERIAL_UNAVAILABLE':
+      return 'A serial is unavailable for this transfer. Verify the units, product and branches before trying again.';
+    case 'INVALID_TRANSFER_SERIALS':
+      return 'Check that every unit has one valid serial and no number is repeated.';
+    case 'SERIALS_UNAVAILABLE':
+      return 'Serial tracking is unavailable. Refresh before trying again.';
+    case 'TRANSFER_REF_USED':
+      return 'This request was already used for a different transfer. Refresh before trying again.';
+    default:
+      return 'The transfer could not be recorded. Refresh and check the branches and quantities.';
+  }
+}
+
 function TransferList({ transfers, begin }) {
   return (
     <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -37,6 +53,7 @@ function TransferList({ transfers, begin }) {
           <div style={row}>
             <strong>{name(t.productName, t.size)}</strong>
             <Tag tone={t.remainingQty ? 'hold' : 'neutral'}>{status(t)}</Tag>
+            {t.serialsRequired && <Tag tone="neutral">Tracked by serial</Tag>}
           </div>
           <div>{route(t)}</div>
           <div className="i-small">Transfer …{idTail(t.id)} · {dateText(t.createdAt, { time: true })} · Barcode {t.barcode}</div>
@@ -60,6 +77,7 @@ function TransferDialog({ draft, write, commit, close }) {
   const [toId, setToId] = useState('');
   const [size, setSize] = useState('');
   const [raw, setRaw] = useState('');
+  const [serialText, setSerialText] = useState('');
   const [review, setReview] = useState(null);
   const [scanning, setScanning] = useState(false);
   const from = products.find(p => p.id === fromId);
@@ -71,9 +89,13 @@ function TransferDialog({ draft, write, commit, close }) {
   const available = transfer ? transfer.remainingQty : to && stock != null
     ? Math.min(stock, 1_000_000 - to.stockQty) : null;
   const amount = quantityOf(raw, available);
-  const ready = amount !== null && (transfer || to);
+  const required = transfer?.serialsRequired === true;
+  const showSerials = transfer ? required : draft.serialsAllowed && to && from.sizes === null;
+  const serialNumbers = showSerials && (required || serialText) ? serialLines(serialText) : undefined;
+  const problem = amount && serialNumbers ? serialProblem(serialNumbers, amount) : null;
+  const ready = amount !== null && (transfer || to) && !problem;
   const receiving = kind === 'RECEIVE';
-  const changed = [400, 404, 409, 422].includes(write.error?.statusCode);
+  const changed = [400, 404, 409, 422].includes(write.error?.statusCode) || write.error?.code === 'SERIALS_UNAVAILABLE';
   const retry = write.isError && !changed;
   const item = transfer ?? from;
   const countedName = transfer ? name(transfer.productName, transfer.size) : from && name(from.name, size);
@@ -81,7 +103,8 @@ function TransferDialog({ draft, write, commit, close }) {
   function check(event) {
     event.preventDefault();
     if (!ready || review) return;
-    const body = transfer ? actionBody(transfer, kind, amount) : dispatchBody(from, to, size || null, amount);
+    const body = transfer ? actionBody(transfer, kind, amount, serialNumbers)
+      : dispatchBody(from, to, size || null, amount, serialNumbers);
     setReview({ transfer, body });
   }
 
@@ -102,16 +125,16 @@ function TransferDialog({ draft, write, commit, close }) {
           <span>Barcode {transfer.barcode}</span>
         </> : <>
           <Select label="From branch" value={origin} onChange={e => {
-            setOrigin(e.target.value); setFromId(''); setToId(''); setSize(''); setRaw('');
+            setOrigin(e.target.value); setFromId(''); setToId(''); setSize(''); setRaw(''); setSerialText('');
           }} options={[{ value: '', label: 'Select a branch' }, ...locations.map(([value, label]) => ({ value, label }))]} />
           {origin && <Select label="Product" value={fromId} onChange={e => {
-            setFromId(e.target.value); setToId(''); setSize(''); setRaw('');
+            setFromId(e.target.value); setToId(''); setSize(''); setRaw(''); setSerialText('');
           }} options={options('Select a product', sources, p => p.name + ' · ' + p.sku + ' · ' + p.barcode)} />}
           {from && (destinations.length ? <Select label="To branch and product" value={toId}
-            onChange={e => { setToId(e.target.value); setSize(''); setRaw(''); }}
+            onChange={e => { setToId(e.target.value); setSize(''); setRaw(''); setSerialText(''); }}
             options={options('Select a destination', destinations, p => p.locationLabel + ' · ' + p.name + ' · ' + p.sku)} />
             : <span role="status">No other available branch matches this barcode and size range.</span>)}
-          {to && from.sizes && <Select label="Size" value={size} onChange={e => { setSize(e.target.value); setRaw(''); }}
+          {to && from.sizes && <Select label="Size" value={size} onChange={e => { setSize(e.target.value); setRaw(''); setSerialText(''); }}
             options={[{ value: '', label: 'Select a size' }, ...from.sizes.filter(s => s.left > 0)
               .map(s => ({ value: s.name, label: s.name + ' · ' + s.left + ' available' }))]} />}
         </>}
@@ -120,6 +143,13 @@ function TransferDialog({ draft, write, commit, close }) {
           {!raw && <Button type="button" style={{ minHeight: 48 }} onClick={() => setScanning(true)}>Count by barcode</Button>}
           <Input label="Units" value={raw} inputMode="numeric" autoComplete="off" onChange={e => setRaw(e.target.value)} />
           <span className="i-small">{quantityText(available)} {transfer ? 'remaining' : 'available'}</span>
+          {showSerials && <>
+            <Textarea label="Serial numbers" rows={3} value={serialText} required={required}
+              autoComplete="off" autoCapitalize="none" spellCheck={false}
+              hint={(required ? 'Required. ' : 'Optional. ') + 'Check the physical units and enter one serial per line, up to 100 units.'}
+              onChange={e => setSerialText(e.target.value)} />
+            {problem && <span role="alert">{problem}</span>}
+          </>}
           {raw && amount === null && <span role="alert">Enter a whole number from 1 to {Math.min(available, 1_000_000)}.</span>}
         </>}
         <div style={actions}>
@@ -138,8 +168,10 @@ function TransferDialog({ draft, write, commit, close }) {
           <span>Barcode {from.barcode}</span>
           <span>This removes the units from {from.locationLabel}. They become available at {to.locationLabel} only after receipt.</span>
         </>}
+        {review.body.serialNumbers && <span>{quantityText(amount)} with serial numbers.
+          {!transfer && ' The receiving or returning branch must enter each serial again.'}</span>}
         {write.isError && <div role="alert">{changed
-          ? 'The transfer could not be recorded. Refresh and check the branches and quantities.'
+          ? refusalMessage(write.error.code)
           : 'The result is unknown. Retry this same request or refresh before doing anything else.'}</div>}
         <div style={actions}>
           {write.isError ? <Button onClick={close}>Refresh transfers</Button> :
@@ -177,7 +209,7 @@ export default function RetailTransfers({ businessId, userId }) {
   }
   function begin(kind, transfer) {
     setNotice('');
-    setDraft({ kind, transfer, products: query.data.products });
+    setDraft({ kind, transfer, products: query.data.products, serialsAllowed: query.data.serialsAllowed });
   }
   function commit(review) {
     if (sending.current) return;

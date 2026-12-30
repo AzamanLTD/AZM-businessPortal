@@ -228,7 +228,7 @@ function OrderForm({ suppliers, products, productsNote, onClose, onDenied }) {
 }
 
 // ── Look at one order; receive or cancel it ──────────────────────────────────
-function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied }) {
+function OrderDetail({ order, start, canManage, allowSerials, scanProducts, onClose, onDenied }) {
   const { retailApi, businessId, userId } = useRetailClient();
   const current = useRef(true);
   useEffect(() => {
@@ -240,7 +240,8 @@ function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied 
   const [intent, setStep] = useState(start); // null | 'receive' | 'cancel'
   const [problem, setProblem] = useState(null);
   const [typed, setTyped] = useState({}); // what came, by line, as typed
-  const lines = asList(order.items);
+  const lines = asList(order.items).map(line => !allowSerials && line.receiptTrace?.serialsAllowed
+    ? { ...line, receiptTrace: { ...line.receiptTrace, serialsAllowed: false } } : line);
   const delivery = deliveryOf(lines, typed);
   // Orders received before anybody was asked how much came say 0 on every line.
   const knowsWhatCame = order.status === 'RECEIVED' && lines.some((l) => l.receivedQty > 0);
@@ -254,8 +255,18 @@ function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied 
   const rows = (step === 'receive' || counted) && scanProducts ? scanLines(lines, scanProducts, businessId) : [];
   const scope = JSON.stringify([rows, lines.map(line => [line.id, line.productId, line.quantity,
     line.unitsPerPack, line.sizes, line.receiptTrace?.locationId])]);
+  // Even without a barcode scan, changing the order after serial entry
+  // cannot move printed identifiers to a replacement product or branch.
+  const receiptScope = JSON.stringify([order.supplierId ?? order.supplier?.id, lines.map(line =>
+    [line.id, line.productId, line.quantity, line.unitsPerPack, line.receiptTrace?.locationId, line.receiptTrace?.serialsAllowed])]);
+  const [serialScope, setSerialScope] = useState(null);
+  function editReceipt(next) {
+    setTyped(next);
+    const hasSerials = Object.values(next).some(line => line.receiptTrace?.serialText?.trim());
+    setSerialScope(hasSerials ? receiptScope : null);
+  }
   const [invalidated, setInvalidated] = useState(false);
-  const stale = invalidated || ((scanner ?? counted) !== null && (scanner ?? counted) !== scope);
+  const stale = invalidated || (serialScope !== null && serialScope !== receiptScope) || ((scanner ?? counted) !== null && (scanner ?? counted) !== scope);
   useEffect(() => {
     if (stale) setInvalidated(true);
   }, [stale]);
@@ -268,6 +279,7 @@ function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied 
 
   const change = useMutation({
     mutationFn: (body) => retailApi.updatePurchaseOrder(order.id, body),
+    gcTime: 0,
     networkMode: 'always', retry: false,
     // A refresh while the receipt travels must not replace the lines the
     // clerk actually submitted, even when they counted without a scanner.
@@ -292,6 +304,10 @@ function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied 
     onError: (error, body) => {
       if (!current.current) return;
       if (refused(error)) return onDenied(error);
+      if (body.status === 'RECEIVED' && error?.statusCode === 409 && error.code === 'SERIAL_ALREADY_RECEIVED') {
+        setProblem('A serial number was already received by this shop. Check the original receipt before correcting it.');
+        return;
+      }
       if (body.status === 'RECEIVED' && (!error?.statusCode || error.statusCode >= 500
           || error.statusCode === 408 || error.statusCode === 409)) {
         setCheckHistory(true);
@@ -363,13 +379,14 @@ function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied 
       )}
       {step === 'receive' && (stale ? <>
         <div role="alert">The order or product list changed. Check the latest quantities before receiving stock.</div>
-        <Button onClick={() => { setTyped({}); setScanner(null); setCounted(null); setInvalidated(false); }}>Discard count and check again</Button>
+        <Button onClick={() => { editReceipt({}); setScanner(null); setCounted(null); setInvalidated(false); }}>Discard count and check again</Button>
       </> : scanning ? <StockScanner purchase rows={rows} cancel={() => setScanner(null)} apply={applyCount} /> : (
         <fieldset disabled={change.isPending} style={{ minWidth: 0, border: 0, margin: 0, padding: 0 }}>
           {rows.length > 0 && Object.keys(typed).length === 0 && <Button type="button" style={{ minHeight: 48 }}
             onClick={() => setScanner(scope)}>Count by barcode</Button>}
           {counted && <p className="i-small">Review each quantity. Unscanned lines start at zero. Enter full packs and split units by size before receiving.</p>}
-          <WhatCame lines={lines} typed={typed} onChange={setTyped} />
+          <WhatCame lines={lines} typed={typed} onChange={editReceipt} />
+          {delivery.serialConflict && <div className="i-small" role="status">{delivery.serialConflict}</div>}
         </fieldset>
       ))}
       {step === 'receive' && delivery.nothing && <div className="i-small" role="status">Nothing came at all? Go back and cancel the order instead.</div>}
@@ -421,7 +438,7 @@ export default function RetailPurchaseOrders(props) {
   return <OrdersAtWorkplace key={JSON.stringify([businessId, userId])} {...props} />;
 }
 
-function OrdersAtWorkplace({ query, suppliers, catalogue, adminView, canManage, canScan }) {
+function OrdersAtWorkplace({ query, suppliers, catalogue, adminView, canManage, canScan, allowSerials }) {
   const [denial, setDenial] = useState(null);
   // A cycle can fail while validating a newly fetched page. Only offer
   // continuation when there is still a verified cursor to retry.
@@ -503,8 +520,8 @@ function OrdersAtWorkplace({ query, suppliers, catalogue, adminView, canManage, 
         {making && <OrderForm suppliers={activeSuppliers} products={products} productsNote={productsNote} onClose={() => setMaking(false)} onDenied={setDenial} />}
       </Dialog>
       <Dialog open={!!looked} onClose={() => setLook(null)} title={looked ? `Purchase order ${looked.poNumber}` : 'Purchase order'} width={620}>
-        {looked && <OrderDetail key={JSON.stringify([looked.id, look.start, canManage])}
-          order={looked} start={look.start} canManage={canManage} onClose={() => setLook(null)} onDenied={setDenial}
+        {looked && <OrderDetail key={JSON.stringify([looked.id, look.start, canManage, allowSerials])}
+          order={looked} start={look.start} allowSerials={allowSerials && !adminView} canManage={canManage} onClose={() => setLook(null)} onDenied={setDenial}
           scanProducts={canScan && !adminView && !catalogue.isError && !catalogue.data?.truncated ? products : null} />}
       </Dialog>
     </section>

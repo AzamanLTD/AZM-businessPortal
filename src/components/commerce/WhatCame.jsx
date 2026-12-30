@@ -3,7 +3,8 @@
  * each line starts at what was ordered and can be lowered; a product counted by
  * size says how many of each size came, adding up to what came of it.
  */
-import { Button, Input } from '@/components/instrument';
+import { repeatsAcrossLines, serialLines, serialProblem } from './receiptSerials';
+import { Button, Input, Textarea } from '@/components/instrument';
 import { asList, packsText, unitCountText, unitsOfLine, wholeNumber } from './retailModel';
 
 const sizesOf = (line) => (Array.isArray(line.sizes) && line.sizes.length > 0 ? line.sizes : null);
@@ -83,29 +84,47 @@ export function lineCame(line, typed = {}) {
       ...(marks.bestBefore ? { bestBefore: marks.bestBefore } : {}),
     });
   }
-  if (!batches.length) return count;
+  const serialNumbers = serialLines(trace.serialText);
+  if (!batches.length && !serialNumbers.length) return count;
+  if (serialNumbers.length) {
+    if (line.receiptTrace?.serialsAllowed !== true || !line.productId) {
+      return { ...count, problem: 'Serial tracking is unavailable for this item. Check the delivery again.' };
+    }
+    const problem = serialProblem(serialNumbers, count.units);
+    if (problem) return { ...count, problem };
+  }
   if (!line.receiptTrace?.locationId || !sameOutlet(line, trace)) {
     return { ...count, problem: 'The receiving branch changed. Remove these details and check the branch again.' };
   }
-  if (batches.length !== received.length) {
+  if (batches.length && batches.length !== received.length) {
     return { ...count, problem: 'Enter a batch or best-before date for each size received, or clear all details.' };
   }
   if (batches.length > 100) return { ...count, problem: 'Batch details support up to 100 sizes on a line.' };
-  return { ...count, receiptTrace: { locationId: trace.locationId, batches } };
+  return { ...count, receiptTrace: {
+    locationId: trace.locationId,
+    ...(batches.length ? { batches } : {}),
+    ...(serialNumbers.length ? { serialNumbers } : {}),
+  } };
 }
 
 // Responses may serialize size entries in a different order. Every submitted
 // quantity and mark must still be confirmed on the same line and branch.
 export function confirmsDelivery(result, orderId, body) {
   if (result?.success !== true || result.purchaseOrder?.id !== orderId || result.purchaseOrder.status !== body.status) return false;
-  if (!body.receiptTrace) return true;
+  if (!body.receiptTrace) return result.receiptTrace == null;
   const actual = result.receiptTrace;
   const expected = Object.entries(body.receiptTrace);
   if (!actual || Array.isArray(actual) || expected.length !== Object.keys(actual).length) return false;
   return expected.every(([id, trace]) => {
     const found = own(actual, id);
-    const batches = asList(found?.batches);
-    if (trace.locationId !== found?.locationId || trace.batches.length !== batches.length) return false;
+    if (!found || trace.locationId !== found.locationId) return false;
+    if (trace.serialNumbers) {
+      if (!Array.isArray(found.serialNumbers) || found.serialNumbers.length !== trace.serialNumbers.length ||
+          !trace.serialNumbers.every((value, i) => found.serialNumbers[i] === value)) return false;
+    } else if (Object.hasOwn(found, 'serialNumbers')) return false;
+    if (!trace.batches) return !Object.hasOwn(found, 'batches');
+    const batches = asList(found.batches);
+    if (trace.batches.length !== batches.length) return false;
     const bySize = new Map(batches.map(row => [row?.size, row]));
     return trace.batches.every(item => {
       const row = bySize.get(item.size);
@@ -119,12 +138,14 @@ export function confirmsDelivery(result, orderId, body) {
 /** The delivery as the server takes it, or `ready: false` while something is missing. */
 export function deliveryOf(lines, typed) {
   const all = asList(lines).map((line) => ({ line, ...lineCame(line, typed[line.id]) }));
+  const repeated = repeatsAcrossLines(all);
   const nothing = all.length > 0 && all.every((l) => l.came === 0);
   const came = Object.fromEntries(all.filter((l) => l.came !== null && l.came < l.line.quantity).map((l) => [l.line.id, l.came]));
   const sizes = Object.fromEntries(all.filter((l) => l.sizes).map((l) => [l.line.id, l.sizes]));
   const receiptTrace = Object.fromEntries(all.filter((l) => l.receiptTrace).map((l) => [l.line.id, l.receiptTrace]));
   return {
-    ready: !nothing && all.every((l) => !l.problem), nothing,
+    ready: !nothing && !repeated && all.every((l) => !l.problem), nothing,
+    ...(repeated ? { serialConflict: 'The same serial number appears on two products. Check each line.' } : {}),
     body: { status: 'RECEIVED', ...(Object.keys(came).length ? { came } : {}), ...(Object.keys(sizes).length ? { sizes } : {}),
       ...(Object.keys(receiptTrace).length ? { receiptTrace } : {}) },
   };
@@ -148,12 +169,15 @@ export default function WhatCame({ lines, typed, onChange }) {
       <span className="i-label">What came</span>
       {asList(lines).map((line) => {
         const mine = typed[line.id] || {};
-        const { came, sizes, problem } = lineCame(line, mine);
+        const { came, units, sizes, problem } = lineCame(line, mine);
         const names = sizesOf(line);
         const trace = mine.receiptTrace;
         const outlet = line.receiptTrace;
         const mark = (patch) => touch(line.id, { receiptTrace: { ...trace, locationId: outlet.locationId, ...patch } });
-        const changed = trace && (!sameOutlet(line, trace) || sizesChanged(line, trace));
+        const serials = serialLines(trace?.serialText);
+        const canRecordSerials = Boolean(line.productId && outlet?.locationId && outlet.serialsAllowed === true);
+        const changed = trace && (!sameOutlet(line, trace) || sizesChanged(line, trace) ||
+          (serials.length > 0 && !canRecordSerials));
         const received = Object.entries(sizes ?? {});
         const entered = marked(trace) || received.some(([name]) => marked(own(trace?.bySize, name)));
         return (
@@ -179,7 +203,7 @@ export default function WhatCame({ lines, typed, onChange }) {
               </div>
             )}
             {came > 0 && changed && (
-              <Button variant="ghost" size="sm" onClick={() => touch(line.id, { receiptTrace: undefined })}>Remove batch details</Button>
+              <Button variant="ghost" size="sm" onClick={() => touch(line.id, { receiptTrace: undefined })}>{serials.length ? 'Remove receipt details' : 'Remove batch details'}</Button>
             )}
             {came > 0 && Boolean(outlet?.locationId) && !changed && (
               <details>
@@ -203,6 +227,17 @@ export default function WhatCame({ lines, typed, onChange }) {
                     </details>
                   );
                 })}
+              </details>
+            )}
+            {came > 0 && canRecordSerials && !changed && (
+              <details>
+                <summary className="i-small" style={{ cursor: 'pointer', paddingBlock: 12, minHeight: 48, overflowWrap: 'anywhere' }}>
+                  Serial numbers · {outlet.locationName || '—'} · {serials.length ? serials.length + ' of ' + units : 'Optional'}
+                </summary>
+                <Textarea label={'Serial numbers for ' + line.productName} value={trace?.serialText ?? ''} rows={4}
+                  autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+                  hint="Scan or paste one number per unpacked unit, one per line. Up to 100 units."
+                  onChange={event => mark({ serialText: event.target.value })} />
               </details>
             )}
             {problem && <div className="i-small" role="status">{problem}</div>}

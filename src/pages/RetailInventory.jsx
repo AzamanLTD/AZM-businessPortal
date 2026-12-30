@@ -62,8 +62,9 @@ function RetailInventoryBoard() {
   const canRead = allow('retail.view');
   const canProducts = allow(PRODUCT_READ);
   const canManage = allow('retail.manage');
-  const transfers = status === 'resolved' && canRead && canManage && !adminView && !isAdmin &&
+  const shopStock = status === 'resolved' && canRead && !adminView && !isAdmin &&
     !actsAsOwner && !!user?.id && !!bizProfile?.id && bizProfile.category === 'RETAIL';
+  const transfers = shopStock && canManage;
   const tab = selected === 'transfers' && !transfers ? 'overview' : selected;
   const live = !resolving;
 
@@ -152,21 +153,20 @@ function RetailInventoryBoard() {
       </div>
 
       <div style={{ display: 'grid', gap: 20, minWidth: 0 }}>
-        {tab === 'overview' && <RetailOverview allowLookup={status === 'resolved' && canRead && !adminView && !isAdmin &&
-          !actsAsOwner && !!user?.id && !!bizProfile?.id && bizProfile.category === 'RETAIL'} orders={orders} lowStock={lowStock} catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} />}
+        {tab === 'overview' && <RetailOverview allowLookup={shopStock} orders={orders} lowStock={lowStock} catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} />}
         {/* Who is in the shop (Azaman Presence, presence.view): draws nothing for anyone else. */}
         {tab === 'overview' && <PresentNowPanel title="In the shop now" testId="retail-present-now" />}
         {tab === 'shelves' && <RetailShelves catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} canProducts={canProducts} />}
         {tab === 'suppliers' && <RetailSuppliers query={suppliers} canManage={canManage} />}
         {tab === 'orders' && (
             <RetailPurchaseOrders query={orders} suppliers={suppliers} catalogue={catalogue} adminView={adminView}
-              canManage={canManage} canScan={transfers} />
+              canManage={canManage} canScan={transfers} allowSerials={shopStock} />
         )}
         {tab === 'counts' && (
           <RetailStockCounts query={counts} names={names} canManage={canManage}
             canTransfer={status === 'resolved' && !adminView && !isAdmin && canManage} />
         )}
-        {tab === 'history' && <RetailStockMovements enabled={live && canRead} />}
+        {tab === 'history' && <RetailStockMovements enabled={live && canRead} showSerials={shopStock} />}
         {tab === 'transfers' && <RetailTransfers businessId={bizProfile.id} userId={user.id} />}
       </div>
     </div>

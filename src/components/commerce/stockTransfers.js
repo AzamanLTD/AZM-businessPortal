@@ -1,5 +1,6 @@
 import { request } from '@/lib/apiCore';
 import { workplaceRequest } from '@/lib/workplaceRequest';
+import { serialProblem } from './receiptSerials';
 
 const PATH = '/api/business-os/retail/stock-transfers';
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -37,6 +38,8 @@ function validTransfer(t) {
     t.barcode, t.fromLocationId, t.toLocationId, t.fromLabel, t.toLabel].every(text) &&
     t.fromProductId !== t.toProductId && t.fromSku !== t.toSku && t.fromLocationId !== t.toLocationId &&
     ((t.size === null && t.sizeGroup === null) || (text(t.size) && text(t.sizeGroup))) &&
+    (t.serialsRequired === undefined || typeof t.serialsRequired === 'boolean') &&
+    (!t.serialsRequired || (t.size === null && t.quantity <= 100)) &&
     validQuantity(t.quantity) && units(t.receivedQty) && units(t.returnedQty) && units(t.remainingQty) &&
     t.receivedQty + t.returnedQty + t.remainingQty === t.quantity &&
     [t.createdAt, t.updatedAt].every(value => text(value) && Number.isFinite(Date.parse(value)));
@@ -45,20 +48,31 @@ function validTransfer(t) {
 const routeFields = ['fromProductId', 'toProductId', 'fromLocationId', 'toLocationId',
   'fromSku', 'toSku', 'barcode', 'size', 'sizeGroup', 'quantity'];
 
-export function dispatchBody(from, to, size, quantity) {
+function serialFields(serialNumbers, quantity) {
+  if (!Array.isArray(serialNumbers) || serialProblem(serialNumbers, quantity)) invalid();
+  // Keep the reviewed values together with the request ID on retries.
+  return { serialNumbers: [...serialNumbers] };
+}
+
+export function dispatchBody(from, to, size, quantity, serialNumbers) {
   const available = from.sizes ? from.sizes.find(s => s.name === size)?.left : from.stockQty;
-  if (!canConnect(from, to) || (!from.sizes && size !== null) ||
+  if (!canConnect(from, to) || (!from.sizes && size !== null) || (serialNumbers !== undefined && size !== null) ||
       !units(available) || !validQuantity(quantity) || quantity > available) invalid();
   return {
     fromProductId: from.id, toProductId: to.id, fromLocationId: from.locationId, toLocationId: to.locationId,
     fromSku: from.sku, toSku: to.sku, barcode: from.barcode, sizeGroup: from.sizeGroup,
     size, quantity, requestId: crypto.randomUUID(),
+    ...(serialNumbers === undefined ? {} : serialFields(serialNumbers, quantity)),
   };
 }
 
-export function actionBody(transfer, kind, quantity) {
+export function actionBody(transfer, kind, quantity, serialNumbers) {
   if (!['RECEIVE', 'RETURN'].includes(kind) || !validQuantity(quantity) || quantity > transfer.remainingQty) invalid();
-  return { kind, quantity, expectedRemaining: transfer.remainingQty, requestId: crypto.randomUUID() };
+  if ((transfer.serialsRequired === true) !== (serialNumbers !== undefined)) invalid();
+  return {
+    kind, quantity, expectedRemaining: transfer.remainingQty, requestId: crypto.randomUUID(),
+    ...(transfer.serialsRequired ? serialFields(serialNumbers, quantity) : {}),
+  };
 }
 
 export function stockTransfers(businessId) {
@@ -71,7 +85,7 @@ export function stockTransfers(businessId) {
       if (result?.success !== true || result.businessProfileId !== businessId ||
           !Array.isArray(products) || !products.every(validProduct) || !unique(products.map(p => p.id)) ||
           !Array.isArray(transfers) || !transfers.every(validTransfer) || !unique(transfers.map(t => t.id))) invalid();
-      return { products, transfers };
+      return { products, transfers, serialsAllowed: result.serialsAllowed === true };
     },
     async commit({ transfer, body }) {
       const path = transfer ? PATH + '/' + encodeURIComponent(transfer.id) + '/actions' : PATH;
@@ -79,6 +93,7 @@ export function stockTransfers(businessId) {
       const t = result?.transfer;
       if (result?.success !== true || result.businessProfileId !== businessId || result.requestId !== body.requestId ||
           typeof result.replayed !== 'boolean' || !validTransfer(t) ||
+          (t.serialsRequired === true) !== (body.serialNumbers !== undefined) ||
           !routeFields.every(key => t[key] === (transfer ?? body)[key])) invalid();
 
       // A retry returns today's transfer. More units may have arrived since

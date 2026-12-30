@@ -85,3 +85,81 @@ it('rejects foreign, duplicate or looping pages and handles unknown incoming uni
   expect(deliveryDetail({ ...row, draftIncomingQty: 15 })).toBe('On order —');
   expect(deliveryDetail({ ...row, overdueIncomingQty: 9 })).toBe('9 on order · 5 in draft');
 });
+
+const received = {
+  success: true, businessProfileId: 'biz-1', receipt: {
+    serialNumber: '001-B', productId: 'p', productName: 'Small kettle', locationId: 'accra', locationName: 'Osu',
+    poNumber: 'PO-1234', receivedAt: '2026-12-15T13:15:30.000Z',
+  },
+};
+
+async function serialSearch(read) {
+  const root = shop(() => page, { as: 'staff', rights: 'retail.view' });
+  const send = window.fetch;
+  const lookups = [];
+  window.fetch = async (url, init) => {
+    if (!String(url).includes('/retail/serials/lookup')) return send(url, init);
+    const body = JSON.parse(init.body);
+    lookups.push({ url: String(url), method: init.method, shop: new Headers(init.headers).get('x-azaman-business'), body });
+    const response = await read(body);
+    return new Response(JSON.stringify(response), { status: response.status || 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  fireEvent.click(await screen.findByRole('button', { name: 'Serial receipt' }));
+  const enter = text => fireEvent.change(screen.getByLabelText('Serial number'), { target: { value: text } });
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Find receipt' }));
+  return { ...root, lookups, enter, submit };
+}
+
+it('uses a scoped POST without putting the serial into a URL, stock query or query key', async () => {
+  const { calls, lookups, enter, submit, client } = await serialSearch(() => received);
+  enter('x'.repeat(65));
+  expect(screen.getByRole('button', { name: 'Find receipt' })).toBeDisabled();
+  enter(' 001-b ');
+  expect(lookups).toEqual([]);
+  submit();
+  await screen.findByText('Small kettle');
+  expect(screen.getByText('001-B')).toBeVisible();
+  expect(screen.getByText(/Received at Osu/)).toHaveTextContent('PO-1234');
+  expect(calls).toEqual([]);
+  expect(lookups).toEqual([{ method: 'POST', url: expect.stringMatching(/retail\/serials\/lookup$/),
+    shop: 'biz-1', body: { serialNumber: '001-b' } }]);
+  expect(JSON.stringify(client.getQueryCache().getAll().map(q => q.queryKey))).not.toMatch(/001-b/i);
+  fireEvent.click(screen.getByRole('button', { name: 'Stock levels' }));
+  expect(screen.queryByText('001-B')).toBeNull();
+  expect(screen.getByLabelText('Product, SKU or barcode')).toHaveValue('');
+});
+
+it('checks the shop, identifier and delivery facts before showing serial provenance', async () => {
+  const replies = [
+    { ...received, businessProfileId: 'elsewhere' },
+    { ...received, receipt: { ...received.receipt, serialNumber: '002' } },
+    { ...received, receipt: { ...received.receipt, receivedAt: null } },
+    { status: 404, code: 'SERIAL_NOT_FOUND' }, { status: 404 }, { status: 503 }, { status: 403 },
+  ];
+  const { enter, submit } = await serialSearch(() => replies.shift());
+  for (const message of [/could not be verified/, /could not be verified/, /could not be verified/,
+    /No receipt/, /lookup is unavailable/, /lookup is unavailable/, /access is required/]) {
+    enter('');
+    enter('001-b');
+    submit();
+    await screen.findByText(message);
+    expect(screen.queryByText('Small kettle')).toBeNull();
+  }
+});
+
+it('retires a late result on editing and removes the visible receipt on revocation', async () => {
+  let finish;
+  const delay = new Promise(resolve => { finish = resolve; });
+  const { client, auth, enter, submit, lookups } = await serialSearch(({ serialNumber }) =>
+    serialNumber === '001-b' ? delay : { ...received, receipt: { ...received.receipt, serialNumber, productName: 'Replacement kettle' } });
+  enter('001-b'); submit();
+  await waitFor(() => expect(lookups).toHaveLength(1));
+  enter('002'); submit();
+  await screen.findByText('Replacement kettle');
+  finish(received);
+  await waitFor(() => expect(screen.getByText('002')).toBeVisible());
+  expect(screen.queryByText('Small kettle')).toBeNull();
+  client.setQueryData(rightsKey(auth.bizProfile.id, auth.user.id), ['restaurant.menu.view']);
+  await waitFor(() => expect(screen.queryByText('Replacement kettle')).toBeNull());
+  expect(screen.queryByLabelText('Serial number')).toBeNull();
+});
