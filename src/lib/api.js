@@ -120,13 +120,13 @@ export const orders = {
 // store's own pickup/delivery switches. The pickup code is never in a read.
 export const shopOrders = {
   list:        (view = 'open') => request(`/api/business-os/shop/orders?view=${view === 'done' ? 'done' : 'open'}`),
-  moveStage:   (id, stage, expectedCourier = null) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify(stage === 'OUT_FOR_DELIVERY' ? { stage, expectedCourier } : { stage }) }),
-  handOver:    (id, code, collected) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
+  moveStage:   (id, stage, expectedCourier = null, expectedDeliveryFeeVersion, businessId) => workplaceRequest(request, businessId)(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify(stage === 'OUT_FOR_DELIVERY' ? { stage, expectedCourier, expectedDeliveryFeeVersion } : { stage }) }),
+  handOver:    (id, code, collected, businessId) => workplaceRequest(request, businessId)(`/api/business-os/shop/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
   handOverByQr:(code, collected) => request('/api/business-os/shop/orders/handover', { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
   one:         (id, businessId) => workplaceRequest(request, businessId)(`/api/business-os/shop/orders/${encodeURIComponent(id)}`),
   // `from` is the step on this screen: an order that moved meanwhile answers ORDER_CHANGED.
   stepBack:    (id, from) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage/back`, { method: 'POST', body: JSON.stringify({ from }) }),
-  chooseCourier: (id, courier, previous) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/courier`, { method: 'POST', body: JSON.stringify({ courier, previous }) }),
+  chooseCourier: (id, courier, previous, expectedDeliveryFeeVersion, businessId) => workplaceRequest(request, businessId)(`/api/business-os/shop/orders/${encodeURIComponent(id)}/courier`, { method: 'POST', body: JSON.stringify({ courier, previous, expectedDeliveryFeeVersion }) }),
   setBranch:   (id, locationId) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/branch`, { method: 'POST', body: JSON.stringify({ locationId }) }),
   cancel:      (id, reason) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   problems:    (view = 'open') => request(`/api/business-os/shop/problems?view=${view === 'done' ? 'done' : 'open'}`),

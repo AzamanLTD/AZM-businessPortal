@@ -30,7 +30,7 @@ export function feeAmount(text) {
   return `${whole}.${fraction.padEnd(2, '0')}`;
 }
 
-function validFee(fee) {
+export function validFee(fee) {
   return Number.isSafeInteger(fee?.version) && fee.version > 0 &&
     typeof fee.amountGhs === 'string' && feeAmount(fee.amountGhs) === fee.amountGhs &&
     courierName(fee.courier) && Object.hasOwn(statuses, fee.status) &&

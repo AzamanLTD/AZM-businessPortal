@@ -24,7 +24,8 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Input, Segmented, Select, Tag, Textarea } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
-import { courierName, dispatchAllowed, FeeSummary, matches } from './DeliveryFee';
+import { ASK_NOW, SEND_NOW } from '@/lib/liveRead';
+import { courierName, dispatchAllowed, FeeSummary, matches, validFee } from './DeliveryFee';
 
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const FOOT = { display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' };
@@ -130,9 +131,10 @@ export function UndoSaleDialog({ sale, onClose, onDone }) {
 
 // The board has no delivery plan. Read one order for this confirmation,
 // then send the exact assignment the worker saw, including a legacy null.
-export function DispatchDialog({ order, onClose, onDone, onChoose }) {
+export function DispatchDialog({ order, businessId, userId, onClose, onDone, onChoose }) {
   const detail = useQuery({
-    queryKey: ['dispatch-order', order.id], queryFn: () => api.one(order.id),
+    ...ASK_NOW, queryKey: ['dispatch-order', businessId, userId, order.id], queryFn: () => api.one(order.id, businessId),
+    refetchOnMount: 'always', placeholderData: () => undefined,
     gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
   const current = detail.data?.order;
@@ -145,9 +147,10 @@ export function DispatchDialog({ order, onClose, onDone, onChoose }) {
   const legacy = available && options.length === 0 && expected === null;
   const selected = available && courierName(expected) && options.some(option => matches(option, expected));
   const dispatch = useMutation({
+    ...SEND_NOW,
     retry: false,
     mutationFn: async (choice) => {
-      const result = await api.moveStage(order.id, 'OUT_FOR_DELIVERY', choice);
+      const result = await api.moveStage(order.id, 'OUT_FOR_DELIVERY', choice, current.deliveryFee?.version ?? null, businessId);
       const saved = result?.order;
       if (result?.success !== true || saved?.id !== order.id ||
           saved.stage !== 'OUT_FOR_DELIVERY' || !matches(saved.courier, choice) ||
@@ -202,26 +205,32 @@ export function DispatchDialog({ order, onClose, onDone, onChoose }) {
   );
 }
 
-export function CourierDialog({ order, onClose, onDone }) {
+export function CourierDialog({ order, businessId, userId, onClose, onDone }) {
   const [picked, setPicked] = useState(null);
   // Keep the version the operator saw. A background refresh must not replace
   // the previous courier used to detect competing decisions.
   const detail = useQuery({
-    queryKey: ['courier-choice', order.id], queryFn: () => api.one(order.id),
+    ...ASK_NOW, queryKey: ['courier-choice', businessId, userId, order.id], queryFn: () => api.one(order.id, businessId),
+    refetchOnMount: 'always', placeholderData: () => undefined,
     gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
   const current = detail.data?.order;
   const available = detail.data?.success === true && current?.id === order.id && current.fulfilment === 'DELIVERY' &&
     current.stage !== 'OUT_FOR_DELIVERY' && current.stage !== 'HANDED_OVER' &&
-    current.canHandOver === true && Array.isArray(current.courierOptions);
+    current.canHandOver === true && Array.isArray(current.courierOptions) &&
+    (current.deliveryFee == null || validFee(current.deliveryFee));
   const options = available ? current.courierOptions.filter(courierName) : [];
   const previous = current?.courier ?? null;
   const selected = options.find((option) => matches(option, picked));
   const save = useMutation({
+    ...SEND_NOW, retry: false,
     mutationFn: async () => {
-      const answer = await api.chooseCourier(order.id, selected, previous);
+      const answer = await api.chooseCourier(order.id, selected, previous, current.deliveryFee?.version ?? null, businessId);
       if (answer?.success !== true || answer.order?.id !== order.id || !matches(answer.order.courier, selected) ||
-          (current.deliveryFee && (answer.order.deliveryFee?.status !== 'REPLACED' ||
+          (!current.deliveryFee && answer.order.deliveryFee != null) ||
+          (current.deliveryFee && (!validFee(answer.order.deliveryFee) || answer.order.deliveryFee.status !== 'REPLACED' ||
+            answer.order.deliveryFee.amountGhs !== current.deliveryFee.amountGhs ||
+            !matches(answer.order.deliveryFee.courier, current.deliveryFee.courier) ||
             answer.order.deliveryFee.version !== current.deliveryFee.version))) {
         throw new Error('The delivery choice was not confirmed. Reload this order before trying again.');
       }

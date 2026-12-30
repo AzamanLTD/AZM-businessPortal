@@ -33,6 +33,7 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
+import { SEND_NOW } from '@/lib/liveRead';
 import { useAuth } from '@/lib/AuthContext';
 import { BranchDialog, CancelDialog, CourierDialog, DispatchDialog, OrderProblems } from '@/components/shop/OrderTrouble';
 import { courierName, DeliveryFeeDialog, dispatchAllowed, FeeSummary, handoverAllowed } from './DeliveryFee';
@@ -40,7 +41,7 @@ import { courierName, DeliveryFeeDialog, dispatchAllowed, FeeSummary, handoverAl
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const itemsLine = (o) => (o.items || []).map((i) => `${i.quantity} × ${i.name}`).join(', ') || o.title || '—';
 
-function HandoverDialog({ order, initialCode, onClose, onDone }) {
+function HandoverDialog({ businessId, order, initialCode, onClose, onDone }) {
   const [code, setCode] = useState(initialCode || '');
   const [collected, setCollected] = useState(false);
   const [camera, setCamera] = useState(false);
@@ -48,13 +49,21 @@ function HandoverDialog({ order, initialCode, onClose, onDone }) {
   const atStore = order?.payment === 'AT_STORE';
   const parsed = readCode(code);
   const give = useMutation({
-    mutationFn: () => api.handOver(order.id, parsed.text, collected),
+    ...SEND_NOW, retry: false,
+    mutationFn: async () => {
+      const reply = await api.handOver(order.id, parsed.text, collected, businessId);
+      if (reply?.success !== true || reply.order?.id !== order.id || reply.order.stage !== 'HANDED_OVER') {
+        throw new Error('Handover was not confirmed. Reload the order before releasing the goods.');
+      }
+      return reply;
+    },
     onSuccess: (res) => { toast.success(`${refOf(order)} handed over.`); onDone(res?.order); },
     onError: (err) => setProblem(handoverRefusal(err)),
   });
   const onRead = useCallback((text) => { setCamera(false); setCode(text); setProblem(null); }, []);
   if (!order) return null;
-  const ready = Boolean(parsed) && (!atStore || collected) && !give.isPending;
+  const wrongOrder = parsed?.kind === 'qr' && parsed.orderId !== order.id;
+  const ready = Boolean(parsed) && !wrongOrder && (!atStore || collected) && !give.isPending;
   return (
     <Dialog open onClose={onClose} title={`Hand over ${refOf(order)}`} width={460}>
       <form
@@ -81,6 +90,7 @@ function HandoverDialog({ order, initialCode, onClose, onDone }) {
           onChange={(e) => { setCode(e.target.value); setProblem(null); }}
           data-testid="handover-code"
         />
+        {wrongOrder && <p role="alert">That QR is for a different order.</p>}
         {camera
           ? <CameraScan onRead={onRead} onClose={() => setCamera(false)} />
           : <div><Button type="button" size="sm" variant="ghost" icon={Camera} onClick={() => setCamera(true)}>Scan with the camera</Button></div>}
@@ -232,7 +242,14 @@ function DeliveryPlan({ plan, busy, save }) {
 }
 
 /** `newIds` are the orders nobody here has looked at; `onNewOrder(id)` hears of one before the list does. */
-export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
+export default function ShopOrdersPanel(props) {
+  const auth = useAuth();
+  // A delivery review belongs to the worker and workplace that opened it.
+  const scope = JSON.stringify([auth?.bizProfile?.id, auth?.user?.id, auth?.isAdminView, auth?.actsAsOwner, props.can(SHOP_RIGHTS_WORK)]);
+  return <OrderBoard key={scope} {...props} />;
+}
+
+function OrderBoard({ can, newIds, onNewOrder }) {
   const qc = useQueryClient();
   const auth = useAuth();
   const mayWork = can(SHOP_RIGHTS_WORK);
@@ -406,6 +423,8 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
 
       {handoverOrder?.canHandOver && mayWork && handoverAllowed(handoverOrder) && (
         <HandoverDialog
+          key={JSON.stringify([handoverOrder.id, handoverOrder.payment, handoverOrder.amount, handoverOrder.deliveryFee?.version, handoverOrder.courier, handoverOrder.stage])}
+          businessId={auth?.bizProfile?.id}
           order={handoverOrder}
           initialCode={handover.code}
           onClose={() => setHandover(null)}
@@ -414,10 +433,10 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
       )}
       {cancelling && <CancelDialog order={cancelling} onClose={() => setCancelling(null)} onDone={reread} />}
       {dispatchFor && mayWork && (
-        <DispatchDialog order={dispatchFor} onClose={() => setDispatchFor(null)} onDone={reread}
+        <DispatchDialog businessId={auth?.bizProfile?.id} userId={auth?.user?.id} order={dispatchFor} onClose={() => setDispatchFor(null)} onDone={reread}
           onChoose={order => { setDispatchFor(null); setCourierFor(order); }} />
       )}
-      {courierFor && mayWork && <CourierDialog order={courierFor} onClose={() => setCourierFor(null)} onDone={reread} />}
+      {courierFor && mayWork && <CourierDialog businessId={auth?.bizProfile?.id} userId={auth?.user?.id} order={courierFor} onClose={() => setCourierFor(null)} onDone={reread} />}
       {feeFor && mayQuote && feeFor.businessId === auth.bizProfile.id && feeFor.userId === auth.user.id &&
         <DeliveryFeeDialog order={feeFor.item} businessId={feeFor.businessId} userId={feeFor.userId} onClose={() => setFeeFor(null)} onDone={reread} />}
       {branchFor && <BranchDialog order={branchFor} onClose={() => setBranchFor(null)} onDone={reread} />}
