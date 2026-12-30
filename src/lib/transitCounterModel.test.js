@@ -1,7 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import {
-  counterSales, findSale, gridCols, isPickable, matchTrips, parseTicketQr, pesewasText, readTicket, saleOutcome, smsText, toPesewas, totalPesewas,
+  cashReview, counterSales, findSale, gridCols, isPickable, matchTrips, parseTicketQr, pesewasText, readTicket, saleOutcome, smsText, toPesewas, totalPesewas,
 } from './transitCounterModel';
+
+describe('cash approval details', () => {
+  it('copies each picked seat in order with its exact fare and omits the whole list when a seat has no coordinates', () => {
+    const first = { seatId: '1A', row: 1, col: 1, fareGhs: 30 };
+    const second = { seatId: '2D', row: 2, col: 4, fareGhs: '30.5' };
+    const review = () => cashReview({
+      trip: { sellable: true, id: 'trip' },
+      seatById: new Map([['1A', first], ['2D', second]]), picked: ['2D', '1A'], total: 6050,
+      buyer: { name: 'Ama', phone: '', sms: false }, smsReady: false,
+    });
+    const approved = review();
+    second.col = null;
+    expect(approved.body.expectedSeats).toEqual([
+      { seatId: '2D', row: 2, col: 4, fareGhs: '30.50' },
+      { seatId: '1A', row: 1, col: 1, fareGhs: '30.00' },
+    ]);
+    expect(review().body).not.toHaveProperty('expectedSeats');
+    second.col = '4';
+    expect(review().body).not.toHaveProperty('expectedSeats');
+  });
+  it('sends only verified UTC times and exact vehicle IDs, never the plate or a guessed departure', () => {
+    const review = (departureAt, id) => cashReview({
+      trip: { sellable: true, id: 't', departureAt, vehicle: { id, licensePlate: 'GR-1-20' } },
+      seatById: new Map([['1A', { fareGhs: '12.00' }]]), picked: ['1A'], total: 1200,
+      buyer: { name: 'Ama', phone: '', sms: false }, smsReady: false,
+    }).body;
+    const time = '2030-01-15T08:00:00.375Z';
+    expect(review(time, 'Coach-B')).toMatchObject({ expectedDepartureAt: time, expectedVehicleId: 'Coach-B' });
+    for (const [date, id] of [[null, undefined], ['tomorrow', 42], ['2030-02-31T12:00:00.000Z', '  '], ['2030-01-15', ' id ']]) {
+      expect(review(date, id)).toEqual({ tripId: 't', seatIds: ['1A'], buyerName: 'Ama', expectedTotalGhs: '12.00' });
+    }
+  });
+});
 
 describe('cedi amounts in pesewas', () => {
   it('reads the server\'s fare text exactly, and nothing else', () => {

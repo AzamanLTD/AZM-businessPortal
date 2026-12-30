@@ -25,7 +25,7 @@ import TransitCounter from '@/pages/TransitCounter';
 import { coachPlan, seatFare } from '@/lib/phoneCounterModel';
 
 const BASE = '/api/business-os/transit/counter';
-const trip = (id, destination, plate, more = {}) => ({ id, routeName: `${destination} Express`, origin: 'Accra', destination, departureAt: '2030-01-15T09:00:00.000Z', status: 'SCHEDULED', availableSeats: 3, capacity: 6, vehicle: { licensePlate: plate }, fareGhs: '30.00', sellable: true, ...more });
+const trip = (id, destination, plate, more = {}) => ({ id, routeName: `${destination} Express`, origin: 'Accra', destination, departureAt: '2030-01-15T09:00:00.000Z', status: 'SCHEDULED', availableSeats: 3, capacity: 6, vehicle: { id: 'coach-' + id, licensePlate: plate }, fareGhs: '30.00', sellable: true, ...more });
 const TRIPS = [trip('trip-1', 'Kumasi', 'GR-1234-20'), trip('trip-2', 'Ho', 'GA-7801-23'), trip('trip-3', 'Tamale', 'GN-1-20', { fareGhs: null, sellable: false })];
 // Two rows of two and one, with the walkway drawn as the third column.
 const cell = (seatId, row, col, status, fareGhs = '30.00') => ({ seatId, row, col, type: 'WINDOW', status: server.taken.includes(seatId) ? 'OCCUPIED' : status, fareGhs });
@@ -72,8 +72,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); delete window.matchMedia; });
 
-const open = () => render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+const open = (client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) => render(
+  <QueryClientProvider client={client}>
     <TransitCounter />
   </QueryClientProvider>,
 );
@@ -94,6 +94,28 @@ async function toBuyer() {
 const takeCash = () => { press(/Sell for GH₵ 75\.50 cash/); press(/I have GH₵ 75\.50: sell/); };
 
 describe('the Ride counter on a phone', () => {
+  it('stops a same-price coach swap at the cash step and sends the replacement only after a new review', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    open(client);
+    await toBuyer();
+    press(/Sell for GH₵ 75\.50 cash/);
+    expect(screen.getByRole('dialog')).toHaveTextContent('GR-1234-20');
+    server.trips = [{ ...TRIPS[0], vehicle: { id: 'replacement', licensePlate: 'GT-7777-27' } }];
+    await client.refetchQueries({ queryKey: ['counter-trips'] });
+    await screen.findByText('Do not take cash');
+    expect(screen.getByRole('dialog')).toHaveTextContent('GR-1234-20');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('GT-7777-27');
+    expect(screen.getByRole('button', { name: /: sell/ })).toBeDisabled();
+    press('Go back');
+    expect(sales()).toHaveLength(0);
+    press(/Sell for GH₵ 75\.50 cash/);
+    expect(screen.getByRole('dialog')).toHaveTextContent('GT-7777-27');
+    press(/I have GH₵ 75\.50: sell/);
+    await screen.findByTestId('counter-ticket');
+    expect(sales()).toHaveLength(1);
+    expect(sales()[0].body.expectedVehicleId).toBe('replacement');
+  });
+
   it('goes from a departure to its seats, to the buyer, to the ticket, one step at a time', async () => {
     open();
     await screen.findByTestId('counter-trips');
@@ -122,7 +144,9 @@ describe('the Ride counter on a phone', () => {
 
     const ticket = await screen.findByTestId('counter-ticket');
     expect(within(ticket).getByTestId('ticket-code').textContent).toBe('ABC234');
-    expect(sales().map((r) => r.body)).toEqual([{ tripId: 'trip-1', seatIds: ['1A', '1D'], buyerName: 'Ama Mensah', expectedTotalGhs: '75.50' }]);
+    expect(sales().map((r) => r.body)).toEqual([{ tripId: 'trip-1', seatIds: ['1A', '1D'], buyerName: 'Ama Mensah', expectedTotalGhs: '75.50',
+      expectedDepartureAt: TRIPS[0].departureAt, expectedVehicleId: 'coach-trip-1',
+      expectedSeats: [{ seatId: '1A', row: 1, col: 1, fareGhs: '30.00' }, { seatId: '1D', row: 1, col: 4, fareGhs: '45.50' }] }]);
     fireEvent.click(within(ticket).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(steps()).toEqual(['seats']));
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();

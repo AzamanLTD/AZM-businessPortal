@@ -42,7 +42,7 @@ import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
 import { clock, ghs, serverSaid, toNum, tripStatus, useRights, when } from '@/lib/transitView';
 import { counterApi } from '@/lib/transitCounterApi';
 import {
-  STALE_SEAT_CODES, counterSales, dayKey, findSale,  isPickable, matchTrips, pesewasText, readTicket, toPesewas,
+  STALE_SEAT_CODES, cashReview, counterSales, dayKey, findSale, isPickable, matchTrips, pesewasText, readTicket, toPesewas,
   saleOutcome, smsText, totalPesewas,
 } from '@/lib/transitCounterModel';
 
@@ -86,6 +86,7 @@ export default function TransitCounter() {
   const tripsQ = useQuery({
     ...ASK_NOW,
     queryKey: ['counter-trips', date],
+    placeholderData: () => undefined,
     queryFn: async () => shape(await counterApi.trips(date), 'trips', 'the day\'s departures').trips,
     enabled: live && /^\d{4}-\d{2}-\d{2}$/.test(date),
   });
@@ -95,13 +96,18 @@ export default function TransitCounter() {
   const seatsQ = useQuery({
     ...ASK_NOW,
     queryKey: ['counter-seats', tripId],
-    queryFn: async () => shape(await counterApi.seats(tripId), 'seats', 'the seat map'),
+    placeholderData: () => undefined,
+    queryFn: async () => {
+      const answer = shape(await counterApi.seats(tripId), 'seats', 'the seat map');
+      if (answer.tripId != null && answer.tripId !== tripId) throw new Error('The seats are for a different departure. Read them again.');
+      return answer;
+    },
     enabled: live && Boolean(tripId),
     staleTime: 0,
     refetchInterval: 30000,
   });
   const seats = isLost(seatsQ) ? [] : seatsQ.data?.seats || [];
-  const saleBlocked = tripsQ.isError || seatsQ.isError;
+  const saleBlocked = !live || tripsQ.isError || seatsQ.isError || trip?.sellable !== true;
   const held = isHeld(tripsQ) || isHeld(seatsQ);
   const seatById = new Map(seats.map((s) => [s.seatId, s]));
   // A seat chosen and then sold or held by someone else (the map is read again) drops out, and says so.
@@ -117,6 +123,8 @@ export default function TransitCounter() {
     setChosen((c) => c.filter((id) => !ids.includes(id)));
   }, [lostKey]);
   const total = picked.length ? totalPesewas(seats, picked) : null;
+  const offer = cashReview({ trip, picked, seatById, total, buyer, smsReady });
+  const approvalBlocked = saleBlocked || Boolean(unknown) || !asking || JSON.stringify(asking) !== JSON.stringify(offer);
 
   // Looking for a ticket on a phone never changes the departure being sold.
   const listTripId = phone && step === 'find' ? findTripId ?? tripId : tripId;
@@ -185,6 +193,7 @@ export default function TransitCounter() {
       if (answer?.success !== true || booking?.status !== 'CONFIRMED'
           || !t || t.status !== 'CONFIRMED' || t.bookingId !== booking.id || t.bookingRef !== booking.bookingRef
           || toPesewas(t.totalGhs) !== toPesewas(body.expectedTotalGhs)
+          || (body.expectedDepartureAt && t.departureAt !== body.expectedDepartureAt)
           || JSON.stringify(t.seats.map((s) => s.seatId).sort()) !== JSON.stringify([...body.seatIds].sort())) {
         setUnknown({ tripId: body.tripId, seats: body.seatIds, buyerName: body.buyerName });
         refreshSeats();
@@ -259,34 +268,22 @@ export default function TransitCounter() {
   const askToSell = (e) => {
     e.preventDefault();
     setProblem('');
-    if (saleBlocked) return;
+    if (saleBlocked || asking || unknown || sell.isPending) return;
     if (!trip) { setProblem('Choose the departure first.'); return; }
     if (!picked.length) { setProblem('Pick at least one free seat.'); return; }
     if (total === null) { setProblem('A chosen seat has no cedi fare, so it cannot be sold here.'); return; }
     if (!buyer.name.trim()) { setProblem("Enter the buyer's name: it is printed on the ticket."); return; }
     if (buyer.sms && !buyer.phone.trim()) { setProblem('Enter a phone number to send the ticket by SMS.'); return; }
-    setAsking({ tripId: trip.id, seats: picked.join(','), total });
+    setAsking(offer);
   };
   const doSell = () => {
     if (sell.isPending) return;
-    if (saleBlocked) {
+    if (approvalBlocked) {
       setAsking(false);
-      setProblem('The seats could not be read again just now. Read them again before taking the cash.');
+      setProblem('Read the departure and seats again before taking the cash.');
       return;
     }
-    if (!trip || trip.id !== asking.tripId || picked.join(',') !== asking.seats || total !== asking.total) {
-      setAsking(false);
-      setProblem('The seats or fare changed. Check the new total with the buyer before selling.');
-      return;
-    }
-    sell.mutate({
-      tripId: trip.id,
-      seatIds: picked,
-      buyerName: buyer.name.trim(),
-      ...(buyer.phone.trim() ? { buyerPhone: buyer.phone.trim() } : {}),
-      ...(smsReady && buyer.sms ? { sendSms: true } : {}),
-      expectedTotalGhs: pesewasText(total),
-    });
+    sell.mutate(asking.body);
   };
 
   // ── what is shown ───────────────────────────────────────────────────────
@@ -670,21 +667,21 @@ export default function TransitCounter() {
 
       <ConfirmDialog
         open={Boolean(asking)}
-        disabled={saleBlocked || !trip}
-        title={saleBlocked || !trip ? 'Do not take cash' : 'Take the cash first'}
-        confirmLabel={total === null ? 'Sell' : `I have ${ghs(pesewasText(total))}: sell`}
-        cancelLabel={saleBlocked || !trip ? 'Go back' : 'Not yet'}
+        disabled={approvalBlocked}
+        title={approvalBlocked ? 'Do not take cash' : 'Take the cash first'}
+        confirmLabel={asking ? `I have ${ghs(asking.body.expectedTotalGhs)}: sell` : 'Sell'}
+        cancelLabel={approvalBlocked ? 'Go back' : 'Not yet'}
         busy={sell.isPending}
         onClose={() => setAsking(false)}
         focusAfter={() => (held ? retrySale.current : null)}
         onConfirm={doSell}
       >
-        <p style={{ margin: 0 }}>
-          <span className="i-strong">{buyer.name.trim()}</span> pays <span className="i-strong" style={{ whiteSpace: 'nowrap' }}>{total === null ? '—' : ghs(pesewasText(total))}</span> cash for
-          seat{picked.length > 1 ? 's' : ''} {picked.join(', ')} on {trip ? `${trip.origin} to ${trip.destination}, ${when(trip.departureAt)}` : '—'}.
-        </p>
-        {saleBlocked || !trip
-          ? <p role="alert">The departure or seats may have changed. Read them again before taking the cash.</p>
+        {asking && <p style={{ margin: 0 }}>
+          <span className="i-strong">{asking.body.buyerName}</span> pays <span className="i-strong" style={{ whiteSpace: 'nowrap' }}>{ghs(asking.body.expectedTotalGhs)}</span> cash for
+          seat{asking.body.seatIds.length > 1 ? 's' : ''} {asking.body.seatIds.join(', ')} on {asking.origin || '—'} to {asking.destination || '—'}, {when(asking.departureAt)}{asking.plate ? ' · ' + asking.plate : ''}.
+        </p>}
+        {approvalBlocked
+          ? <p role="alert">The departure, vehicle, seats or fare may have changed. Read them again before taking the cash.</p>
           : <p style={{ margin: 0 }}>The sale is recorded at once and the seats are taken off the app.</p>}
       </ConfirmDialog>
 
