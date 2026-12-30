@@ -7,6 +7,7 @@ import { Button, Input } from '@/components/instrument';
 import { asList, packsText, unitCountText, unitsOfLine, wholeNumber } from './retailModel';
 
 const sizesOf = (line) => (Array.isArray(line.sizes) && line.sizes.length > 0 ? line.sizes : null);
+const own = (rows, name) => rows && Object.hasOwn(rows, name) ? rows[name] : undefined;
 
 /** One line as typed: how many came, and what is wrong with it, if anything. */
 function lineCount(line, typed) {
@@ -17,7 +18,10 @@ function lineCount(line, typed) {
   const units = unitsOfLine({ ...line, quantity: came });
   const names = sizesOf(line);
   if (!names || came === 0) return { came, units, problem: null };
-  const counts = names.map((name) => [name, (typed.sizes?.[name] ?? '').trim() === '' ? 0 : wholeNumber(typed.sizes[name])]);
+  const counts = names.map((name) => {
+    const value = own(typed.sizes, name);
+    return [name, (value ?? '').trim() === '' ? 0 : wholeNumber(value)];
+  });
   if (counts.some(([, n]) => n === null || n < 0)) return { came, units, problem: 'Each size is a whole number.' };
   const shared = counts.reduce((sum, [, n]) => sum + n, 0);
   return {
@@ -36,28 +40,56 @@ function calendarDay(day) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
 }
 
-// The optional marks on a delivery apply to units that actually arrived.
-// Keep them attached to the outlet the clerk saw, even after a list refresh.
+// The marks on a size replace the pair. A batch on one package must never
+// silently inherit a date from a different batch.
+const marked = (fields) => Boolean(fields?.batch?.trim() || fields?.bestBefore || fields?.badDate);
+const sizesChanged = (line, trace) => Object.entries(trace?.bySize ?? {}).some(
+  ([size, fields]) => marked(fields) && !sizesOf(line)?.includes(size),
+);
+function marksFor(trace, size) {
+  const override = size === undefined ? null : own(trace?.bySize, size);
+  return marked(override) ? override : trace;
+}
+
+function markProblem({ batch = '', bestBefore, badDate }) {
+  if ([...batch.trim()].length > 64 || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(batch)) {
+    return 'Use up to 64 printable characters for the batch.';
+  }
+  if (badDate || (bestBefore && !calendarDay(bestBefore))) {
+    return 'Enter a complete best-before date or leave it blank.';
+  }
+}
+
+// A marked line must cover every unit that arrived, including every positive
+// size in a short delivery. A completely unmarked line needs no trace.
 export function lineCame(line, typed = {}) {
   const count = lineCount(line, typed);
   const trace = typed.receiptTrace;
   if (!trace || count.problem || !count.came) return count;
-  const batch = trace.batch?.trim();
-  const bestBefore = trace.bestBefore;
-  if (!batch && !bestBefore && !trace.badDate) return count;
+  if (sizesChanged(line, trace)) {
+    return { ...count, problem: 'The sizes changed. Remove these details and check the sizes again.' };
+  }
+  const received = count.sizes ? Object.entries(count.sizes) : [[undefined, count.units]];
+  const commonProblem = markProblem(trace);
+  if (commonProblem) return { ...count, problem: commonProblem };
+  const batches = [];
+  for (const [size, quantity] of received) {
+    const marks = marksFor(trace, size);
+    const problem = marks !== trace && markProblem(marks);
+    if (problem) return { ...count, problem: size + ' · ' + problem };
+    const batch = marks.batch?.trim();
+    if (batch || marks.bestBefore) batches.push({
+      quantity, ...(size !== undefined ? { size } : {}), ...(batch ? { batch } : {}),
+      ...(marks.bestBefore ? { bestBefore: marks.bestBefore } : {}),
+    });
+  }
+  if (!batches.length) return count;
   if (!line.receiptTrace?.locationId || !sameOutlet(line, trace)) {
     return { ...count, problem: 'The receiving branch changed. Remove these details and check the branch again.' };
   }
-  if (batch && ([...batch].length > 64 || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(batch))) {
-    return { ...count, problem: 'Use up to 64 printable characters for the batch.' };
+  if (batches.length !== received.length) {
+    return { ...count, problem: 'Enter a batch or best-before date for each size received, or clear all details.' };
   }
-  if (trace.badDate || (bestBefore && !calendarDay(bestBefore))) {
-    return { ...count, problem: 'Enter a complete best-before date or leave it blank.' };
-  }
-  const marks = { ...(batch ? { batch } : {}), ...(bestBefore ? { bestBefore } : {}) };
-  const batches = count.sizes
-    ? Object.entries(count.sizes).map(([size, quantity]) => ({ size, quantity, ...marks }))
-    : [{ quantity: count.units, ...marks }];
   if (batches.length > 100) return { ...count, problem: 'Batch details support up to 100 sizes on a line.' };
   return { ...count, receiptTrace: { locationId: trace.locationId, batches } };
 }
@@ -71,11 +103,16 @@ export function confirmsDelivery(result, orderId, body) {
   const expected = Object.entries(body.receiptTrace);
   if (!actual || Array.isArray(actual) || expected.length !== Object.keys(actual).length) return false;
   return expected.every(([id, trace]) => {
-    const found = actual[id];
+    const found = own(actual, id);
     const batches = asList(found?.batches);
-    return trace.locationId === found?.locationId && trace.batches.length === batches.length
-      && trace.batches.every((item) => batches.some((row) => row && row.quantity === item.quantity
-        && row.size === item.size && row.batch === item.batch && row.bestBefore === item.bestBefore));
+    if (trace.locationId !== found?.locationId || trace.batches.length !== batches.length) return false;
+    const bySize = new Map(batches.map(row => [row?.size, row]));
+    return trace.batches.every(item => {
+      const row = bySize.get(item.size);
+      bySize.delete(item.size);
+      return row && Object.keys(row).length === Object.keys(item).length
+        && Object.entries(item).every(([key, value]) => own(row, key) === value);
+    });
   });
 }
 
@@ -93,6 +130,17 @@ export function deliveryOf(lines, typed) {
   };
 }
 
+function BatchFields({ fields, size, onChange }) {
+  const suffix = size === undefined ? '' : ' for ' + size;
+  return (
+    <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 154px), 1fr))' }}>
+      <Input label={'Batch' + suffix} maxLength={64} value={fields?.batch ?? ''} onChange={(e) => onChange({ batch: e.target.value })} />
+      <Input label={'Best before' + suffix} type="date" value={fields?.bestBefore ?? ''}
+        onChange={(e) => onChange({ bestBefore: e.target.value, badDate: e.target.validity.badInput })} />
+    </div>
+  );
+}
+
 export default function WhatCame({ lines, typed, onChange }) {
   const touch = (id, patch) => onChange({ ...typed, [id]: { ...typed[id], ...patch } });
   return (
@@ -100,11 +148,14 @@ export default function WhatCame({ lines, typed, onChange }) {
       <span className="i-label">What came</span>
       {asList(lines).map((line) => {
         const mine = typed[line.id] || {};
-        const { came, problem } = lineCame(line, mine);
+        const { came, sizes, problem } = lineCame(line, mine);
         const names = sizesOf(line);
         const trace = mine.receiptTrace;
         const outlet = line.receiptTrace;
         const mark = (patch) => touch(line.id, { receiptTrace: { ...trace, locationId: outlet.locationId, ...patch } });
+        const changed = trace && (!sameOutlet(line, trace) || sizesChanged(line, trace));
+        const received = Object.entries(sizes ?? {});
+        const entered = marked(trace) || received.some(([name]) => marked(own(trace?.bySize, name)));
         return (
           <div key={line.id} className="i-well" style={{ display: 'grid', gap: 8, padding: 12 }}>
             <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'minmax(0, 1fr) 96px', alignItems: 'center' }}>
@@ -121,25 +172,37 @@ export default function WhatCame({ lines, typed, onChange }) {
               <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(88px, 1fr))' }}>
                 {names.map((name) => (
                   <Input
-                    key={name} label={name} inputMode="numeric" placeholder="0" value={mine.sizes?.[name] ?? ''}
+                    key={name} label={name} inputMode="numeric" placeholder="0" value={own(mine.sizes, name) ?? ''}
                     onChange={(e) => touch(line.id, { sizes: { ...mine.sizes, [name]: e.target.value } })}
                   />
                 ))}
               </div>
             )}
-            {came > 0 && trace && !sameOutlet(line, trace) && (
+            {came > 0 && changed && (
               <Button variant="ghost" size="sm" onClick={() => touch(line.id, { receiptTrace: undefined })}>Remove batch details</Button>
             )}
-            {came > 0 && Boolean(outlet?.locationId) && (!trace || sameOutlet(line, trace)) && (
+            {came > 0 && Boolean(outlet?.locationId) && !changed && (
               <details>
-                <summary className="i-small" style={{ cursor: 'pointer', paddingBlock: 8, overflowWrap: 'anywhere' }}>
-                  Batch and best-before · {outlet.locationName || '—'} · {trace?.batch?.trim() || trace?.bestBefore ? 'Entered' : 'Optional'}
+                <summary className="i-small" style={{ cursor: 'pointer', paddingBlock: 8, minHeight: 48, overflowWrap: 'anywhere' }}>
+                  Batch and best-before · {outlet.locationName || '—'} · {entered ? 'Entered' : 'Optional'}
                 </summary>
-                <p className="i-small">Use only marks shared by every unit received on this line.</p>
-                <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 154px), 1fr))' }}>
-                  <Input label="Batch" maxLength={64} value={trace?.batch ?? ''} onChange={(e) => mark({ batch: e.target.value })} />
-                  <Input label="Best before" type="date" value={trace?.bestBefore ?? ''} onChange={(e) => mark({ bestBefore: e.target.value, badDate: e.target.validity.badInput })} />
-                </div>
+                <p className="i-small">{names ? 'These details apply to every size. Open a size to replace both values. Clear both fields there to use the shared details again.'
+                  : 'Use only marks shared by every unit received on this line.'}</p>
+                <BatchFields fields={trace} onChange={mark} />
+                {received.map(([name, quantity]) => {
+                  const fields = own(trace?.bySize, name);
+                  const effective = marksFor(trace, name);
+                  const summary = [effective?.batch?.trim(), effective?.bestBefore].filter(Boolean).join(' · ');
+                  return (
+                    <details key={name}>
+                      <summary className="i-small" style={{ cursor: 'pointer', paddingBlock: 12, minHeight: 48, overflowWrap: 'anywhere' }}>
+                        {name} · {unitCountText(quantity)} · {summary || (entered ? 'Add details' : 'Optional')}
+                      </summary>
+                      <BatchFields fields={fields} size={name} onChange={(patch) =>
+                        mark({ bySize: { ...trace?.bySize, [name]: { ...fields, ...patch } } })} />
+                    </details>
+                  );
+                })}
               </details>
             )}
             {problem && <div className="i-small" role="status">{problem}</div>}
