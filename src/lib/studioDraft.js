@@ -23,27 +23,43 @@ function fields(source, names) {
   ).map(key => [key, source[key]]));
 }
 
+// Unknown keys may contain private details. Ignore those, but never silently
+// remove a known style and let the phone preview paint a different default.
+function designFields(source, names) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) {
+    throw new Error('Unsupported design');
+  }
+  const out = fields(source, names);
+  for (const key of names.split(' ')) {
+    if (!Object.hasOwn(source, key) || source[key] === undefined) continue;
+    if (!Object.hasOwn(out, key) || (typeof out[key] === 'number' && !Number.isFinite(out[key]))) {
+      throw new Error('Unsupported design field');
+    }
+  }
+  return out;
+}
+
 function photo(url) {
   return typeof url === 'string' && /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\/[\w./%-]+$/.test(url);
 }
 
 function art(value) {
-  const out = fields(value, 'name productId fill sticker x y size opacity blur rotation text ink face');
+  const out = designFields(value, 'name productId fill sticker x y size opacity blur rotation text ink face');
   if (photo(value.image)) out.image = value.image;
   else if (value.image != null) throw new Error('Unsupported artwork');
   return out;
 }
 
 function sectionDraft(value) {
-  const out = fields(value, 'version flow price paper accent iconFill calories frame');
+  const out = designFields(value, 'version flow price paper accent iconFill calories frame');
   if (value.forms?.corners !== undefined && !validActionCorners(value.forms.corners)) {
     throw new Error('Unsupported product button shape');
   }
-  if (value.forms) out.forms = fields(value.forms, 'masthead hero detail navigation card corners basket checkout receipt discovery');
-  if (value.categoryArt) out.categoryArt = value.categoryArt.map(art);
+  if (value.forms !== undefined) out.forms = designFields(value.forms, 'masthead hero detail navigation card corners basket checkout receipt discovery');
+  if (value.categoryArt !== undefined) out.categoryArt = value.categoryArt.map(art);
   out.blocks = value.blocks.map(block => ({
-    ...fields(block, 'kind id productId fill sticker x y size opacity blur composition'),
-    ...(block.layers && { layers: block.layers.map(art) }),
+    ...designFields(block, 'kind id productId fill sticker x y size opacity blur composition'),
+    ...(block.layers !== undefined && { layers: block.layers.map(art) }),
   }));
   return out;
 }
@@ -73,6 +89,10 @@ export function studioDraft({ category, business, presentation, styling, compone
   }
   const branch = components?.header === 'split' && branchLabel !== undefined ? displayLabel(branchLabel) : undefined;
   if (branch === null) throw new Error('Unsupported branch label');
+  if (!Array.isArray(presentation?.selection) ||
+      presentation.selection.some(id => typeof id !== 'string')) {
+    throw new Error('Unsupported product selection');
+  }
   const byId = new Map(products.map(product => [product.id, product]));
   return {
     version: 1,
@@ -84,12 +104,12 @@ export function studioDraft({ category, business, presentation, styling, compone
     ),
     experience: {
       presentation: {
-        ...fields(presentation, 'version template palette heading media density showDescription'),
-        selection: presentation.selection.filter(id => typeof id === 'string'),
+        ...designFields(presentation, 'version template palette heading media density showDescription'),
+        selection: [...presentation.selection],
       },
-      styling: styling && fields(styling, 'version price heading label photo'),
-      components: components && fields(components, 'version header banner edge body type categories icons cards action'),
-      sections: components && sections ? sectionDraft(sections) : undefined,
+      styling: styling && designFields(styling, 'version price heading label photo'),
+      components: components && designFields(components, 'version header banner edge body type categories icons cards action'),
+      sections: components && sections != null ? sectionDraft(sections) : undefined,
     },
     products: items.map(item => {
       const p = byId.get(item.id);
