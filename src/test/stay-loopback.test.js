@@ -135,22 +135,23 @@ describe('a clean handed between the portal and the app', () => {
     expect(open[FIRST].job).not.toBe(open[SECOND].job);
 
     const before = await books();
-    const missing = (what) => ({ statusCode: 400, message: `${what} not found.` });
-    const taskMissing = { statusCode: 404, code: 'TASK_NOT_FOUND' };
+    const taskMissing = { statusCode: 404, code: 'TASK_NOT_FOUND', message: 'Task not found.' };
+    const employeeMissing = { statusCode: 404, code: 'EMPLOYEE_NOT_FOUND', message: 'Employee not found.' };
     for (const [here, there] of [[FIRST, SECOND], [SECOND, FIRST]]) {
       const theirs = open[there];
       const attempts = [
-        ['set the room status', missing('Room'), () => hotelOpsApiFor(workplace).updateRoomStatus(room(there), 'MAINTENANCE')],
+        ['set the room status', { statusCode: 400, message: 'Room not found.' }, () => hotelOpsApiFor(workplace).updateRoomStatus(room(there), 'MAINTENANCE')],
         ['edit the room', { statusCode: 404, message: 'Room not found.' }, () => hotelOpsApiFor(workplace).updateRoom(room(there), { roomNumber: '999' })],
         ['open a clean', { statusCode: 404, message: 'Room not found' }, () => hotelOpsApiFor(workplace).createTask({ roomId: room(there), taskType: 'CHECKOUT_CLEAN' })],
-        ['assign the clean', missing('Task'), () => hotelOpsApiFor(workplace).assignTask(theirs.task, open[here].job)],
-        ['give an own clean to the other job', missing('Employee'), () => hotelOpsApiFor(workplace).assignTask(open[here].task, theirs.job)],
-        ['tick the checklist', missing('Task'), () => hotelOpsApiFor(workplace).setChecklistItem(theirs.task, 0, true)],
+        ['assign the clean', taskMissing, () => hotelOpsApiFor(workplace).assignTask(theirs.task, open[here].job)],
+        ['give an own clean to the other job', employeeMissing, () => hotelOpsApiFor(workplace).assignTask(open[here].task, theirs.job)],
+        ['tick the checklist', taskMissing, () => hotelOpsApiFor(workplace).setChecklistItem(theirs.task, 0, true)],
         ['finish the clean', taskMissing, () => hotelOpsApiFor(workplace).completeTask(theirs.task, { notes: 'Done' })],
       ];
       for (const [what, refusal, attempt] of attempts) {
         await expect(at(here, attempt), `${what} of ${there} from ${here}`).rejects.toMatchObject(refusal);
       }
+      expect(await books(), `No cross-hotel changes from ${here}`).toEqual(before);
     }
     // The first job's right to inspect reaches neither the other hotel's
     // clean nor the second job.

@@ -1085,7 +1085,49 @@ describe('Drivers', () => {
     open(TransitDrivers, '', { route: '/transit-drivers' });
     fireEvent.click((await screen.findAllByRole('button', { name: /^Move to on duty/ }))[0]);
     await waitFor(() => expect(askedFor('/transit/drivers/', 'PATCH')).toBe(true));
-    expect(asked.find((r) => r.method === 'PATCH').body).toEqual({ status: 'ON_DUTY' });
+    const write = asked.find((r) => r.method === 'PATCH');
+    const duty = standInSays('GET', '/api/business-os/transit/drivers').roster
+      .find((item) => write.path.endsWith('/' + item.id + '/status'));
+    expect(duty.tripId).toEqual(expect.any(String));
+    expect(write.body).toEqual({ status: 'ON_DUTY', expectedTripId: duty.tripId });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/is now on duty$/)));
+  }, T);
+
+  it('does not announce a duty when the response belongs to another trip', async () => {
+    open(TransitDrivers, '', { route: '/transit-drivers', extraRoutes: () => [{
+      verb: 'PATCH', pattern: /^\/api\/business-os\/transit\/drivers\/([^/]+)\/status$/,
+      answer: (match) => {
+        const row = standInSays('GET', '/api/business-os/transit/drivers').roster.find((a) => a.id === match[1]);
+        return { status: 200, body: { success: true, assignment: { ...row, tripId: 'other-trip', status: 'ON_DUTY' } } };
+      },
+    }] });
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Move to on duty/ }))[0]);
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Duty change not confirmed. Check the refreshed roster.'));
+    expect(toast.go).not.toHaveBeenCalled();
+  }, T);
+
+  it('never names a driver after leaving the workplace during a duty change', async () => {
+    const view = open(TransitDrivers, '', { route: '/transit-drivers' });
+    const button = (await screen.findAllByRole('button', { name: /^Move to on duty/ }))[0];
+    const original = globalThis.fetch;
+    let resume;
+    const hold = new Promise((resolve) => { resume = resolve; });
+    let sent;
+    globalThis.fetch = (input, init) => {
+      if (init?.method === 'PATCH') {
+        sent = hold.then(() => original(input, init));
+        return sent;
+      }
+      return original(input, init);
+    };
+    fireEvent.click(button);
+    await waitFor(() => expect(sent).toBeDefined());
+    view.unmount();
+    resume();
+    await sent;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(toast.stop).not.toHaveBeenCalled();
+    expect(toast.go).not.toHaveBeenCalled();
   }, T);
 
   it('says the roster failed, never "Nobody is rostered today"', async () => {

@@ -143,6 +143,17 @@ describe('journeys and station hours handed from the portal to Work', () => {
   it.runIf(step === 'finish')('the manager moves the duty along to completed on the Drivers page', async () => {
     open(<TransitDrivers />, MANAGER, RIDE);
     for (const next of ['checked in', 'on duty', 'completed']) {
+      if (next === 'completed') {
+        const [duty] = (await transitOpsApi.drivers()).roster;
+        expect(duty.status).toBe('ON_DUTY');
+        expect(duty.tripId).toBe('trip-kumasi');
+        await expect(transitOpsApi.updateDriverStatus(duty.id, 'COMPLETED', duty.tripId, RIDE.id))
+          .rejects.toMatchObject({ statusCode: 409, code: 'TRIP_NOT_ARRIVED' });
+        for (const status of ['DEPARTED', 'ARRIVED']) {
+          const answer = await transitOpsApi.tripStatus(duty.tripId, { status, eventId: 'lab-' + status });
+          expect(answer).toMatchObject({ success: true, trip: { id: duty.tripId, status } });
+        }
+      }
       fireEvent.click(await screen.findByRole('button', { name: `Move to ${next}` }, wait));
       await told(`local3 is now ${next}`);
     }

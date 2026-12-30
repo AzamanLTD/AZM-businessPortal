@@ -12,7 +12,7 @@
  *     passengers and its unloaded parcels onto a new trip on the chosen (active) vehicle
  *   - Staff can assign drivers on the Trips page. This page shows the resulting roster.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Bus, CalendarDays, CheckCircle2, Clock, Truck, Users, XCircle } from '@/components/icons';
 import OutOfDate from '@/components/OutOfDate';
@@ -94,6 +94,11 @@ function Drivers({ scope, businessId, ready, mayView, mayFleet, mayReassign }) {
   const [form, setForm] = useState({ sourceTripId: '', targetVehicleId: '' });
   const [problem, setProblem] = useState('');
   const [advancing, setAdvancing] = useState(null);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const from = localDay(0);
   const to = localDay(DAYS_AHEAD);
@@ -139,13 +144,27 @@ function Drivers({ scope, businessId, ready, mayView, mayFleet, mayReassign }) {
   const advance = async (a) => {
     setAdvancing(a.id);
     try {
-      await transitOpsApi.updateDriverStatus(a.id, NEXT[a.status]);
+      const trip = a.tripId ?? a.trip?.id;
+      const answer = await transitOpsApi.updateDriverStatus(a.id, NEXT[a.status], trip, businessId);
+      // A workplace switch unmounts this roster. Never show a driver's
+      // name or announce a previous desk's result in the next session.
+      if (!active.current) return;
+      const saved = answer?.assignment;
+      if (answer?.success !== true || saved?.id !== a.id || saved.status !== NEXT[a.status] ||
+          (saved.tripId ?? null) !== (trip ?? null) || saved.businessProfileId !== businessId) {
+        toast.stop('Duty change not confirmed. Check the refreshed roster.');
+        refresh();
+        return;
+      }
       toast.go(`${driverName(a)} is now ${statusOf(NEXT[a.status]).label.toLowerCase()}`);
       refresh();
     } catch (e) {
+      if (!active.current) return;
       toast.stop(serverSaid(e, 'The status could not be changed.'));
+      refresh();
+    } finally {
+      if (active.current) setAdvancing(null);
     }
-    setAdvancing(null);
   };
 
   const reassign = useMutation({
@@ -221,7 +240,7 @@ function Drivers({ scope, businessId, ready, mayView, mayFleet, mayReassign }) {
                         </div>
                       )}
                       {NEXT[a.status] ? (
-                        <Button size="sm" busy={advancing === a.id} onClick={() => advance(a)} style={{ marginTop: 4 }}>
+                        <Button size="sm" busy={advancing === a.id} disabled={advancing !== null} onClick={() => advance(a)} style={{ marginTop: 4 }}>
                           Move to {statusOf(NEXT[a.status]).label.toLowerCase()}
                         </Button>
                       ) : a.status === 'COMPLETED' ? (

@@ -642,7 +642,10 @@ export const transitOpsApi = {
     return request(`/api/business-os/transit/drivers${qs ? `?${qs}` : ''}`, atWorkplace(businessId));
   },
   assignDriver: (data) => request('/api/business-os/transit/drivers/assign', { method: 'POST', body: JSON.stringify(data) }),
-  updateDriverStatus: (id, status) => request(`/api/business-os/transit/drivers/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  updateDriverStatus: (id, status, expectedTripId, businessId) =>
+    workplaceRequest(request, businessId)(`/api/business-os/transit/drivers/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH', body: JSON.stringify({ status, expectedTripId }),
+    }),
   driverSchedule: () => request('/api/business-os/transit/drivers/my-schedule'),
 
   // Cargo & IROPS
