@@ -33,7 +33,7 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
-import { SEND_NOW } from '@/lib/liveRead';
+import { isRefusal, SEND_NOW } from '@/lib/liveRead';
 import { useAuth } from '@/lib/AuthContext';
 import { BranchDialog, CancelDialog, CourierDialog, DispatchDialog, OrderProblems } from '@/components/shop/OrderTrouble';
 import { courierName, DeliveryFeeDialog, dispatchAllowed, FeeSummary, handoverAllowed } from './DeliveryFee';
@@ -41,38 +41,111 @@ import { courierName, DeliveryFeeDialog, dispatchAllowed, FeeSummary, handoverAl
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const itemsLine = (o) => (o.items || []).map((i) => `${i.quantity} × ${i.name}`).join(', ') || o.title || '—';
 
-function HandoverDialog({ businessId, order, initialCode, onClose, onDone }) {
-  const [code, setCode] = useState(initialCode || '');
+const lockedCode = handoverRefusal({ code: 'PICKUP_LOCKED' });
+const uncertain = 'Handover was not confirmed. Check the order before releasing goods or taking another payment.';
+const alreadyGiven = 'This order is marked as handed over. Do not release the goods or take payment again.';
+
+// Scope each code and confirmation to the terms visible at the counter.
+function handoverReview(o) {
+  return JSON.stringify([
+    o.id, o.customer?.id, o.branch?.id, o.fulfilment, o.stage, o.stageAt,
+    o.currency, o.amount, o.payment, o.paymentState, o.externalReceiptRequired,
+    o.deliveryFee?.version, o.deliveryFee?.amountGhs, o.courier?.kind, o.courier?.name,
+  ]);
+}
+
+function HandoverDialog({ businessId, order, initialCode, onClose, onDone, warning, onWarning, onRefresh }) {
+  const [code, setCode] = useState(warning ? '' : initialCode || '');
   const [collected, setCollected] = useState(false);
   const [camera, setCamera] = useState(false);
   const [problem, setProblem] = useState(null);
   const atStore = order?.payment === 'AT_STORE';
   const parsed = readCode(code);
   const give = useMutation({
-    ...SEND_NOW, retry: false,
+    ...SEND_NOW, retry: false, gcTime: 0,
     mutationFn: async () => {
       const reply = await api.handOver(order.id, parsed.text, collected, businessId);
-      if (reply?.success !== true || reply.order?.id !== order.id || reply.order.stage !== 'HANDED_OVER') {
-        throw new Error('Handover was not confirmed. Reload the order before releasing the goods.');
+      if (reply?.success !== true || reply.order?.id !== order.id || reply.order.stage !== 'HANDED_OVER' ||
+        reply.order.canHandOver !== false || reply.order.fulfilment !== order.fulfilment ||
+        reply.order.currency !== order.currency || reply.order.amount !== order.amount ||
+        reply.order.status !== (atStore ? 'COMPLETED' : 'DELIVERED')) {
+        throw new Error(uncertain);
       }
       return reply;
     },
-    onSuccess: (res) => { toast.success(`${refOf(order)} handed over.`); onDone(res?.order); },
-    onError: (err) => setProblem(handoverRefusal(err)),
+    onSuccess: onDone,
+    onError: (err) => {
+      setCode('');
+      const reason = err?.data?.code || err?.code;
+      if (['PICKUP_CODE_MISMATCH', 'PICKUP_CODE_WRONG_ORDER', 'PICKUP_CODE_REQUIRED'].includes(reason)) {
+        setProblem(handoverRefusal(err));
+        return;
+      }
+      setCollected(false);
+      if (reason === 'ALREADY_HANDED_OVER') onWarning(alreadyGiven);
+      else if (['PICKUP_LOCKED', 'ORDER_CHANGED', 'RECEIPT_REQUIRED', 'PAYMENT_NOT_COLLECTED', 'ORDER_NOT_PAID'].includes(reason)) {
+        onWarning(handoverRefusal(err));
+      } else onWarning(uncertain);
+      if (isRefusal(err)) onRefresh();
+    },
+  });
+  // A missing reply can mean the write committed. Reconcile using a read,
+  // never a replay of the customer's code, even after closing this dialog.
+  const check = useMutation({
+    ...SEND_NOW, retry: false, gcTime: 0,
+    mutationFn: () => api.one(order.id, businessId),
+    onSuccess: (reply) => {
+      const fresh = reply?.order;
+      if (reply?.success !== true || fresh?.id !== order.id) {
+        onWarning(uncertain);
+      } else if (fresh.stage === 'HANDED_OVER') {
+        onWarning(alreadyGiven);
+        toast.error(alreadyGiven);
+        onRefresh();
+      } else if (fresh.pickupLocked === true) {
+        onWarning(lockedCode);
+      } else if (fresh.pickupLocked !== false || !handoverAllowed(fresh) ||
+        handoverReview(fresh) !== handoverReview(order)) {
+        onWarning('The order has changed. Close this window and review the latest details.');
+        onRefresh();
+      } else {
+        onWarning(null);
+      }
+    },
+    onError: (err) => {
+      onWarning('Could not check this order. Keep the goods until you can confirm its status.');
+      if (isRefusal(err)) onRefresh();
+    },
   });
   const onRead = useCallback((text) => { setCamera(false); setCode(text); setProblem(null); }, []);
   if (!order) return null;
   const wrongOrder = parsed?.kind === 'qr' && parsed.orderId !== order.id;
-  const ready = Boolean(parsed) && !wrongOrder && (!atStore || collected) && !give.isPending;
+  const busy = give.isPending || check.isPending;
+  const ready = Boolean(parsed) && !wrongOrder && (!atStore || collected) && !busy && !warning && !camera;
+  const close = () => { if (!busy) onClose(); };
   return (
-    <Dialog open onClose={onClose} title={`Hand over ${refOf(order)}`} width={460}>
-      <form
+    <Dialog open onClose={close} title={`Hand over ${refOf(order)}`} width={460}>
+      {warning ? (
+        <div style={{ display: 'grid', gap: 14 }}>
+          <p role="alert" className="i-text">{warning}</p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button variant="ghost" onClick={close} disabled={busy}>Close</Button>
+            <Button variant="primary" onClick={() => check.mutate()} disabled={busy}>{busy ? 'Checking…' : 'Check order'}</Button>
+          </div>
+        </div>
+      ) : <form
         style={{ display: 'grid', gap: 14 }}
-        onSubmit={(e) => { e.preventDefault(); if (ready) { setProblem(null); give.mutate(); } }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ready) return;
+          setProblem(null);
+          give.mutate(undefined, { onSuccess: () => toast.success(`${refOf(order)} handed over.`) });
+        }}
       >
         <p className="i-text" style={{ margin: 0 }}>
           {order.fulfilment === 'DELIVERY' ? 'Ask the customer at the door' : 'Ask the customer'} for the six-digit code in their app, or scan their QR.
         </p>
+        <strong className="i-text">{moneyWord(order) || '—'} · {paymentWord(order)}</strong>
         {order.deliveryFee && (
           <div>
             <FeeSummary fee={order.deliveryFee} />
@@ -83,6 +156,7 @@ function HandoverDialog({ businessId, order, initialCode, onClose, onDone }) {
         <Input
           autoFocus
           label="Pickup code or QR"
+          disabled={busy}
           value={code}
           inputMode="numeric"
           autoComplete="off"
@@ -93,19 +167,19 @@ function HandoverDialog({ businessId, order, initialCode, onClose, onDone }) {
         {wrongOrder && <p role="alert">That QR is for a different order.</p>}
         {camera
           ? <CameraScan onRead={onRead} onClose={() => setCamera(false)} />
-          : <div><Button type="button" size="sm" variant="ghost" icon={Camera} onClick={() => setCamera(true)}>Scan with the camera</Button></div>}
+          : <div><Button type="button" size="sm" variant="ghost" icon={Camera} disabled={busy} onClick={() => setCamera(true)}>Scan with the camera</Button></div>}
         {atStore && (
           <label style={{ display: 'flex', gap: 10, alignItems: 'center' }} className="i-text">
-            <input type="checkbox" checked={collected} onChange={(e) => setCollected(e.target.checked)} data-testid="handover-collected" />
+            <input type="checkbox" disabled={busy} checked={collected} onChange={(e) => setCollected(e.target.checked)} data-testid="handover-collected" />
             {order.externalReceiptRequired ? 'I checked that a reviewer confirmed receipt.' : 'I took the payment.'}
           </label>
         )}
         {problem && <p role="alert" className="i-text" style={{ margin: 0, color: 'var(--stop)' }}>{problem}</p>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button type="button" variant="ghost" onClick={onClose}>Not now</Button>
+          <Button type="button" variant="ghost" onClick={close} disabled={busy}>Not now</Button>
           <Button type="submit" variant="primary" icon={PackageCheck} disabled={!ready}>Hand over</Button>
         </div>
-      </form>
+      </form>}
     </Dialog>
   );
 }
@@ -167,6 +241,7 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
         <span style={{ font: '600 14px/1 var(--font)' }}>{money || ''}</span>
         <span className="i-text" style={{ fontSize: 12 }}>{order.customer?.displayName || ''}</span>
       </div>
+      {mayWork && order.pickupLocked && <p role="status" className="i-text">{lockedCode}</p>}
       {mayWork && (next || order.canHandOver) && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {next && (
@@ -175,7 +250,7 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
               {actionWord(next)}
             </Button>
           )}
-          {order.canHandOver && handoverAllowed(order) && (
+          {handoverAllowed(order) && (
             <Button size="sm" variant={laneOf(order) === 'WAITING' ? 'primary' : 'ghost'} icon={QrCode} onClick={() => onHandOver(order)}>Hand over</Button>
           )}
         </div>
@@ -261,6 +336,7 @@ function OrderBoard({ can, newIds, onNewOrder }) {
   const [feeFor, setFeeFor] = useState(null);
   const [branchFor, setBranchFor] = useState(null);
   const [handover, setHandover] = useState(null);
+  const [warnings, setWarnings] = useState(new Map());
   const [scan, setScan] = useState('');
   const tellPage = useRef(onNewOrder);
   tellPage.current = onNewOrder;
@@ -268,7 +344,21 @@ function OrderBoard({ can, newIds, onNewOrder }) {
   const listQ = useQuery(OPEN_SHOP_ORDERS);
   const settingsQ = useQuery({ queryKey: ['shop-fulfilment-settings'], queryFn: () => api.settings(), enabled: maySet });
   const orders = useMemo(() => listQ.data?.orders || [], [listQ.data]);
-  const handoverOrder = handover && orders.find(o => o.id === handover.order.id);
+  const handoverOrder = handover && !listQ.isError && orders.find(o => o.id === handover.order.id);
+  const reviewCurrent = handoverAllowed(handoverOrder) &&
+    handoverReview(handoverOrder) === handoverReview(handover.order);
+  useEffect(() => {
+    if (handover && !reviewCurrent) setHandover(null);
+    // The input has its own copy. Do not retain a QR for another visit.
+    else if (handover?.code) setHandover({ order: handover.order, code: '' });
+    if (listQ.isError) setScan('');
+  }, [handover, reviewCurrent, listQ.isError]);
+  const warn = (id, reason) => setWarnings(previous => {
+    const next = new Map(previous);
+    if (reason) next.set(id, reason);
+    else next.delete(id);
+    return next;
+  });
 
   // Live: the store's orders room.
   useEffect(() => {
@@ -323,13 +413,15 @@ function OrderBoard({ can, newIds, onNewOrder }) {
   // A USB scanner types the QR and presses Enter: find the order it names.
   const onScan = (e) => {
     e.preventDefault();
+    if (listQ.isError || !mayWork || handover) return;
     const parsed = readCode(scan);
     if (!parsed || parsed.kind !== 'qr') { toast.error('That is not a customer’s pickup QR.'); return; }
+    setScan('');
     const order = orders.find((o) => o.id === parsed.orderId);
     if (!order) { toast.error('That order is not open in this store.'); return; }
-    if (!order.canHandOver || !handoverAllowed(order)) { toast.error('Check that the order is ready and any delivery fee is approved before handover.'); return; }
-    setScan('');
-    setHandover({ order, code: parsed.text });
+    if (order.pickupLocked) { toast.error(lockedCode); return; }
+    if (!handoverAllowed(order)) { toast.error('Check that the order is ready and any delivery fee is approved before handover.'); return; }
+    setHandover({ order, code: warnings.has(order.id) ? '' : parsed.text });
   };
 
   const reread = () => { qc.invalidateQueries({ queryKey: ['shop-orders'] }); qc.invalidateQueries({ queryKey: ['orders'] }); };
@@ -380,6 +472,7 @@ function OrderBoard({ can, newIds, onNewOrder }) {
         <form onSubmit={onScan} style={{ padding: '0 16px 12px', maxWidth: 420 }}>
           <Input
             icon={ScanLine} label="Scan a customer's QR to hand over"
+            disabled={listQ.isError || Boolean(handover)}
             value={scan} onChange={(e) => setScan(e.target.value)} autoComplete="off"
             placeholder="Point the scanner at their phone" data-testid="shop-scan"
           />
@@ -421,14 +514,21 @@ function OrderBoard({ can, newIds, onNewOrder }) {
         </div>
       )}
 
-      {handoverOrder?.canHandOver && mayWork && handoverAllowed(handoverOrder) && (
+      {reviewCurrent && mayWork && (
         <HandoverDialog
-          key={JSON.stringify([handoverOrder.id, handoverOrder.payment, handoverOrder.amount, handoverOrder.deliveryFee?.version, handoverOrder.courier, handoverOrder.stage])}
+          key={handoverReview(handoverOrder)}
           businessId={auth?.bizProfile?.id}
           order={handoverOrder}
           initialCode={handover.code}
+          warning={warnings.get(handoverOrder.id)}
+          onWarning={reason => warn(handoverOrder.id, reason)}
+          onRefresh={reread}
           onClose={() => setHandover(null)}
-          onDone={() => { setHandover(null); reread(); }}
+          onDone={() => {
+            warn(handoverOrder.id, null);
+            setHandover(current => current?.order.id === handoverOrder.id ? null : current);
+            reread();
+          }}
         />
       )}
       {cancelling && <CancelDialog order={cancelling} onClose={() => setCancelling(null)} onDone={reread} />}

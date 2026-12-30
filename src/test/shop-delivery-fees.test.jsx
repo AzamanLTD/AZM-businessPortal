@@ -24,6 +24,122 @@ async function tile({ order = {}, fresh = {}, session = {} } = {}) {
   return within(await screen.findByTestId('shop-order-s2'));
 }
 
+async function submitCode(card) {
+  fireEvent.click(card.getByText('Hand over'));
+  const modal = within(await screen.findByRole('dialog'));
+  fireEvent.change(modal.getByTestId('handover-code'), { target: { value: '246810' } });
+  fireEvent.click(modal.getByTestId('handover-collected'));
+  fireEvent.click(modal.getByRole('button', { name: 'Hand over' }));
+  return modal;
+}
+
+describe('Pickup and delivery handover recovery', () => {
+  beforeAll(stubBrowser);
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['PICKUP', 'DELIVERY'])('keeps a locked %s off the scanner and the order button', async fulfilment => {
+    const card = await tile({ order: { fulfilment, pickupLocked: true } });
+    expect(card.getByText(/Ask the customer to get a new code/)).toBeTruthy();
+    expect(card.queryByText('Hand over')).toBeNull();
+    const scan = screen.getByTestId('shop-scan');
+    fireEvent.change(scan, { target: { value: 'azaman-pickup:v1:s2:246810' } });
+    fireEvent.submit(scan.closest('form'));
+    expect(scan).toHaveValue('');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('retires a scan and collection confirmation when another desk locks the order', async () => {
+    const board = pickupLocked => ({ success: true, orders: [{ ...delivery, pickupLocked }] });
+    vi.spyOn(api.shopOrders, 'list').mockResolvedValue(board(false));
+    const { client } = mountPage(Orders, { route: '/orders' });
+    const card = within(await screen.findByTestId('shop-order-s2'));
+    const scan = screen.getByTestId('shop-scan');
+    fireEvent.change(scan, { target: { value: 'azaman-pickup:v1:s2:246810' } });
+    fireEvent.submit(scan.closest('form'));
+    expect(await screen.findByTestId('handover-code')).toHaveValue('azaman-pickup:v1:s2:246810');
+    fireEvent.click(screen.getByTestId('handover-collected'));
+    client.setQueryData(['shop-orders', 'open'], board(true));
+    await card.findByText(/Pickup code locked/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    client.setQueryData(['shop-orders', 'open'], board(false));
+    const button = await card.findByText('Hand over');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByTestId('handover-code')).toHaveValue('');
+    expect(screen.getByTestId('handover-collected')).not.toBeChecked();
+  });
+
+  it('clears a wrong code without requiring a second payment and stops on a lock', async () => {
+    const send = vi.spyOn(api.shopOrders, 'handOver')
+      .mockRejectedValueOnce({ data: { code: 'PICKUP_CODE_MISMATCH' } })
+      .mockRejectedValueOnce({ data: { code: 'PICKUP_LOCKED' } });
+    const modal = await submitCode(await tile({ fresh: { pickupLocked: true } }));
+    await modal.findByText(/does not match/);
+    const input = modal.getByTestId('handover-code');
+    expect(input).toHaveValue('');
+    expect(modal.getByTestId('handover-collected')).toBeChecked();
+    const button = modal.getByRole('button', { name: 'Hand over' });
+    expect(button).toBeDisabled();
+    fireEvent.change(input, { target: { value: '333333' } });
+    fireEvent.click(button);
+    await modal.findByText(/Pickup code locked/);
+    expect(modal.queryByTestId('handover-code')).toBeNull();
+    fireEvent.click(modal.getByText('Check order'));
+    await waitFor(() => expect(api.shopOrders.one).toHaveBeenCalledWith('s2', 'biz-1'));
+    await waitFor(() => expect(modal.getByText('Check order')).toBeEnabled());
+    expect(modal.queryByTestId('handover-code')).toBeNull();
+    api.shopOrders.one.mockResolvedValue({ success: true, order: { ...details, pickupLocked: false } });
+    fireEvent.click(modal.getByText('Check order'));
+    expect(await modal.findByTestId('handover-code')).toHaveValue('');
+    expect(modal.getByTestId('handover-collected')).not.toBeChecked();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('freezes a pending write, checks a lost reply by id and never replays the original QR', async () => {
+    let reject;
+    const send = vi.spyOn(api.shopOrders, 'handOver').mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
+    const card = await tile({ fresh: { stage: 'HANDED_OVER', canHandOver: false } });
+    const modal = await submitCode(card);
+    await waitFor(() => expect(modal.getByTestId('handover-code')).toBeDisabled());
+    expect(modal.getByTestId('handover-collected')).toBeDisabled();
+    expect(modal.getByText('Not now')).toBeDisabled();
+    expect(modal.getByText('Scan with the camera')).toBeDisabled();
+    reject(new Error('Connection lost'));
+    await modal.findByText(/Handover was not confirmed/);
+    fireEvent.click(modal.getByText('Close'));
+    const scan = screen.getByTestId('shop-scan');
+    fireEvent.change(scan, { target: { value: 'azaman-pickup:v1:s2:246810' } });
+    fireEvent.submit(scan.closest('form'));
+    expect(screen.queryByTestId('handover-code')).toBeNull();
+    fireEvent.click(await screen.findByText('Check order'));
+    const review = within(screen.getByRole('dialog'));
+    await review.findByText(/Do not release the goods/);
+    expect(api.shopOrders.one).toHaveBeenCalledWith('s2', 'biz-1');
+    expect(review.queryByTestId('handover-code')).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a partial handover receipt and rechecks before accepting a fresh code', async () => {
+    const send = vi.spyOn(api.shopOrders, 'handOver').mockResolvedValue({
+      success: true, order: { id: delivery.id, stage: 'HANDED_OVER' },
+    });
+    const modal = await submitCode(await tile({ fresh: { pickupLocked: false } }));
+    await modal.findByText(/Handover was not confirmed/);
+    api.shopOrders.one
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ success: true, order: { ...details, id: 'wrong', pickupLocked: false } })
+      .mockResolvedValueOnce({ success: true, order: { ...details, pickupLocked: false, amount: '41.00' } });
+    for (const text of [/Could not check/, /Handover was not confirmed/, /order has changed/]) {
+      fireEvent.click(modal.getByText('Check order'));
+      await modal.findByText(text);
+      expect(modal.queryByTestId('handover-code')).toBeNull();
+    }
+    fireEvent.click(modal.getByText('Check order'));
+    expect(await modal.findByTestId('handover-code')).toHaveValue('');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Separate rider fees', () => {
   beforeAll(stubBrowser);
   afterEach(() => vi.restoreAllMocks());

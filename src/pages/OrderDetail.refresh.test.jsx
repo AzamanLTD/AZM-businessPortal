@@ -3,16 +3,16 @@
 // answer looking fresh. The page is the real page; only the order request,
 // the signed-in person and their rights are stood in.
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
-const h = vi.hoisted(() => ({ get: vi.fn() }));
+const h = vi.hoisted(() => ({ get: vi.fn(), deliver: vi.fn() }));
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const real = await importOriginal();
-  return { ...real, orders: { ...real.orders, get: (...a) => h.get(...a) } };
+  return { ...real, orders: { ...real.orders, get: (...a) => h.get(...a), markDelivered: (...a) => h.deliver(...a) } };
 });
 vi.mock('@/lib/AuthContext', async (importOriginal) => {
   const real = await importOriginal();
@@ -38,6 +38,7 @@ function mount() {
     <QueryClientProvider client={client}>
       <LazyMotion features={domAnimation}>
         <MemoryRouter initialEntries={['/orders/o7']}>
+          <Link to="/orders/o8">Next order</Link>
           <Routes><Route path="/orders/:id" element={<OrderDetail />} /></Routes>
         </MemoryRouter>
       </LazyMotion>
@@ -61,6 +62,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-07T09:00:00.000Z'));
   focusManager.setFocused(true);
   h.get.mockReset();
+  h.deliver.mockReset();
 });
 afterEach(() => {
   focusManager.setFocused(undefined);
@@ -139,5 +141,80 @@ describe('keeping an open order current', () => {
     await tick(ORDER_REFRESH_MS);
     expect(screen.getByTestId('order-refused')).toBeTruthy();
     expect(screen.queryByTestId('order-summary')).toBeNull();
+  });
+});
+
+describe('confirmed order handover', () => {
+  it.each(['PICKUP', 'DELIVERY'])('keeps %s in the customer code flow', async (fulfilment) => {
+    h.get.mockResolvedValue({ success: true, order: ORDER('PAID', { fulfilment }) });
+    mount();
+    await tick(0);
+    expect(screen.getByText(/Use the customer code/)).toBeTruthy();
+    expect(screen.queryByText('Mark as delivered')).toBeNull();
+    expect(screen.queryByText('Edit')).toBeNull();
+  });
+
+  it('does not submit after a failed refresh and recovers on a fresh read', async () => {
+    h.get.mockResolvedValue({ success: true, order: ORDER('PAID') })
+      .mockResolvedValueOnce({ success: true, order: ORDER('PAID') })
+      .mockRejectedValueOnce(new Error('offline'));
+    mount();
+    await tick(0);
+    fireEvent.click(screen.getByText('Edit'));
+    await tick(ORDER_REFRESH_MS);
+    for (const action of ['Mark as delivered', 'Save and mark delivered']) {
+      const button = screen.getByText(action).closest('button');
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(h.deliver).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Try again'));
+    await tick(0);
+    expect(screen.getByText('Mark as delivered').closest('button').disabled).toBe(false);
+  });
+
+  it('never carries a note across customers, even if both orders had blank notes', async () => {
+    h.get.mockImplementation(async (id) => ({ success: true, order: ORDER('PAID', { id }) }));
+    mount();
+    await tick(0);
+    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.change(screen.getByLabelText('Hand-over notes'), { target: { value: 'First customer only' } });
+    fireEvent.click(screen.getByText('Next order'));
+    await tick(0);
+    expect(h.get).toHaveBeenLastCalledWith('o8');
+    expect(screen.getByLabelText('Hand-over notes').value).toBe('');
+    expect(screen.getByLabelText('Hand-over notes').disabled).toBe(true);
+  });
+
+  it.each([401, 410])('withdraws the order on a %s response', async (statusCode) => {
+    h.get.mockResolvedValueOnce({ success: true, order: ORDER('PAID') })
+      .mockRejectedValueOnce(Object.assign(new Error('No longer available'), { statusCode }));
+    mount();
+    await tick(0);
+    screen.getByTestId('order-summary');
+    await tick(ORDER_REFRESH_MS);
+    expect(screen.queryByTestId('order-summary')).toBeNull();
+  });
+
+  it('does not display another order or enable its actions', async () => {
+    h.get.mockResolvedValue({ success: true, order: ORDER('PAID', { id: 'other' }) });
+    mount();
+    await tick(0);
+    expect(screen.queryByTestId('order-summary')).toBeNull();
+    expect(screen.getByTestId('order-failed')).toBeTruthy();
+  });
+
+  it('checks the current order after an ambiguous response instead of repeating delivery', async () => {
+    h.get.mockResolvedValueOnce({ success: true, order: ORDER('PAID') })
+      .mockResolvedValue({ success: true, order: ORDER('DELIVERED') });
+    h.deliver.mockResolvedValue({ success: true, order: ORDER('DELIVERED', { id: 'other' }) });
+    mount();
+    await tick(0);
+    fireEvent.click(screen.getByText('Mark as delivered'));
+    await tick(0);
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    expect(h.get).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Mark as delivered')).toBeNull();
+    expect(screen.getByTestId('order-summary').textContent).toContain('Delivered');
   });
 });

@@ -44,7 +44,8 @@ export function dispatchAllowed(order) {
 }
 
 export function handoverAllowed(order) {
-  return order?.deliveryFee == null || (dispatchAllowed(order) && order.stage === 'OUT_FOR_DELIVERY');
+  return order?.canHandOver === true && !order.pickupLocked && !order.awaitingShop && order.stage !== 'HANDED_OVER' &&
+    (order.deliveryFee == null || (dispatchAllowed(order) && order.stage === 'OUT_FOR_DELIVERY'));
 }
 
 export function FeeSummary({ fee }) {

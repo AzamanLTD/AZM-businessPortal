@@ -183,7 +183,11 @@ export default function Orders() {
       refresh();
     },
   });
-  const runBulk = (status) => bulk.mutate({ ids: chosen.map((o) => o.id), status });
+  const runBulk = (status) => {
+    // Older servers cannot distinguish the code-confirmed store handover.
+    const targets = status === 'DELIVERED' ? chosen.filter((o) => o.fulfilment == null) : chosen;
+    if (targets.length) bulk.mutate({ ids: targets.map((o) => o.id), status });
+  };
 
   const toggle = (id) => setSelected((prev) => {
     const next = new Set(prev);
@@ -392,7 +396,7 @@ export default function Orders() {
               <Button
                 size="sm" variant="primary" icon={Truck}
                 disabled={bulk.isPending || movable('DELIVERED') === 0}
-                title={movable('DELIVERED') === 0 ? 'Only paid orders that have no escrow are handed over in bulk' : undefined}
+                title={movable('DELIVERED') === 0 ? 'Pickup and delivery need a customer code. Only other paid orders without escrow can move here.' : undefined}
                 onClick={() => runBulk('DELIVERED')}
               >
                 Mark delivered

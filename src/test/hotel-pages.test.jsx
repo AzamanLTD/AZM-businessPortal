@@ -623,6 +623,28 @@ describe('housekeeping', () => {
     expect(screen.queryByTestId('new-task')).toBeNull();
   });
 
+  it('does not announce a delayed claim after housekeeping access is revoked', async () => {
+    let client, release;
+    const home = startServer('as=staff&emp=4&rights=hotel.housekeeping.manage', async ({ path }, next) => {
+      const response = await next();
+      if (path.endsWith('/take')) await new Promise(resolve => { release = resolve; });
+      return response;
+    });
+    mount(<HotelHousekeeping />, home, c => { client = c; });
+    fireEvent.click(await cardOf('Room 106'));
+    const dialog = await screen.findByTestId('task-dialog');
+    const take = await within(dialog).findByRole('button', { name: 'Take it and start' });
+    fireEvent.click(take);
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(take).toBeDisabled();
+    client.setQueriesData({ queryKey: ['business-rights'] }, []);
+    await screen.findByText('You do not have access to housekeeping.');
+    release();
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(toast.go).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('task-dialog')).toBeNull();
+  });
+
   it('shows the board the server holds: rooms, who has them, checklist progress', async () => {
     mount(<HotelHousekeeping />, startServer());
     expect((await screen.findAllByTestId('task-card')).length).toBe(13);
@@ -869,6 +891,61 @@ describe('housekeeping', () => {
     expect(within(dialog).queryByLabelText(/Note for the inspector/)).toBeNull();
     expect(within(dialog).queryByText('Complete and inspect it myself')).toBeNull();
   };
+
+  it.each([
+    ['owner', 'unclaimedRework', 'I will do it'],
+    ['housekeeper', 'unclaimedRework&as=staff&emp=4&rights=hotel.housekeeping.manage', 'Take it and start'],
+  ])('a %s can claim unassigned rework without reassigning it or losing the inspection note', async (_role, search, name) => {
+    const dialog = await openTask('Room 105', search);
+    fireEvent.click(await within(dialog).findByRole('button', { name }));
+    expect(await within(dialog).findByRole('button', { name: 'Mark done' })).toBeTruthy();
+    expect(within(dialog).getByText(/Mould behind the bathroom mirror/)).toBeTruthy();
+    expect(asked('POST', /\/take$/)).toHaveLength(1);
+    expect(asked('POST', /\/assign$/)).toHaveLength(0);
+  });
+
+  it('a stale unclaimed room cannot silently take a clean from the colleague who just claimed it', async () => {
+    const dialog = await openTask('Room 106', 'as=staff&emp=4&rights=hotel.housekeeping.manage');
+    const take = await within(dialog).findByRole('button', { name: 'Take it and start' });
+    const path = '/api/business-os/hotel/housekeeping';
+    const { board } = await (await window.fetch(path)).json();
+    const task = board.pending.find(t => t.room.roomNumber === '106');
+    const colleague = board.inProgress.find(t => t.room.roomNumber === '204');
+    const saved = await window.fetch(`${path}/${task.id}/assign`, {
+      method: 'POST', body: JSON.stringify({ employeeId: colleague.employeeId }),
+    });
+    expect(saved.ok).toBe(true);
+    fireEvent.click(take);
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/Someone else/)));
+    expect(asked('POST', /\/take$/)).toHaveLength(1);
+    expect(asked('POST', /\/assign$/)).toHaveLength(1);
+    expect(await within(dialog).findByTestId('not-your-task')).toHaveTextContent('gifty.acquah');
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['take', 'mine', false], ['take', 'id', 'other'], ['take', 'room', { id: 'other' }],
+    ['assign', 'employeeId', 'other'], ['assign', 'userId', 999], ['assign', 'businessProfileId', 'other'],
+    ['assign', 'roomId', 'other'], ['assign', 'status', 'PENDING'],
+  ])('reconciles once without announcing a %s reply with the wrong %s', async (method, field, value) => {
+    const claim = method === 'take';
+    const home = startServer(claim ? '' : 'as=staff&emp=4&rights=hotel.housekeeping.manage', async ({ path }, next) => {
+      if (!path.endsWith('/' + method)) return next();
+      const body = await (await next()).json();
+      body[claim ? 'data' : 'task'][field] = value;
+      return new Response(JSON.stringify(body));
+    });
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf(claim ? 'Room 106' : 'Room 204'));
+    const dialog = await screen.findByTestId('task-dialog');
+    const button = await within(dialog).findByRole('button', { name: claim ? 'I will do it' : 'Take it over' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/confirm the assignment/i)));
+    expect(await within(dialog).findByRole('button', { name: 'Mark done' })).toBeTruthy();
+    expect(asked('POST', /\/(take|assign)$/)).toHaveLength(1);
+    expect(toast.go).not.toHaveBeenCalled();
+  });
 
   it('the owner sees whose task it is and can reassign it, but not tick it or mark it done', async () => {
     const dialog = await openTask('Room 204');
