@@ -8,17 +8,36 @@ const time = /^(?:[01]?\d|2[0-3]):[0-5]\d$/;
 export const dayOf = () => new Date().toISOString().slice(0, 10);
 export const clean = (v) => typeof v === 'string' ? v.trim() : '';
 
-export function stationHours(row, date) {
+function schedule(row, date) {
   const special = row.upcomingHoursExceptions;
-  const change = Array.isArray(special) && special.find((e) => e?.date === date);
+  const change = (Array.isArray(special) && special.find((e) => e?.date === date))
+    || (row.previousHoursException?.date === date && row.previousHoursException);
   const usual = clean(row.operatingHours?.[days[new Date(date).getUTCDay()]]);
   const raw = change ? (change.isClosed === true ? 'closed'
     : change.isClosed === false ? [change.openTime, change.closeTime].join('-') : '') : usual;
   const [start, end, ...extra] = raw.split('-');
-  if (raw.toLowerCase() === 'closed') return 'Closed';
-  if (extra.length || !time.test(start) || !(time.test(end) || end === '24:00')) return '—';
-  if (Number(start.replace(':', '')) === Number(end.replace(':', ''))) return '—';
-  return start + ' – ' + end + (Number(start.replace(':', '')) > Number(end.replace(':', '')) ? ' next day' : '');
+  if (raw.toLowerCase() === 'closed') return { closed: true, text: 'Closed' };
+  if (extra.length || !time.test(start) || !(time.test(end) || end === '24:00')) return { text: '—' };
+  const minutes = (value) => Number(value.split(':')[0]) * 60 + Number(value.split(':')[1]);
+  const open = minutes(start), close = minutes(end);
+  if (open === close) return { text: '—' };
+  return { open, close, text: start + ' – ' + end + (open > close ? ' next day' : '') };
+}
+
+export function stationHours(row, date) {
+  return schedule(row, date).text;
+}
+
+// The customer app blocks only a known closure. Unknown holiday hours
+// and stations outside Ghana cannot establish one. Yesterday's shift
+// may still be running even when today's calendar says closed.
+export function stationClosedAt(row, now) {
+  if (String(row.country ?? 'GH').toUpperCase() !== 'GH' || !Array.isArray(row.upcomingHoursExceptions)) return false;
+  const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const last = schedule(row, new Date(now.getTime() - 86400000).toISOString().slice(0, 10));
+  if (last.open > last.close && minute < last.close) return false;
+  const today = schedule(row, now.toISOString().slice(0, 10));
+  return today.closed === true || minute < today.open || (today.open < today.close && minute >= today.close);
 }
 
 /** A map link to the station's own position, or null when it has none. */
