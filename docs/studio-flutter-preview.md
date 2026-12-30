@@ -47,6 +47,10 @@ Until the matching backend and customer app are released, keep VITE_STUDIO_PRODU
 
 Only after both readers support sections.forms.corners should a release owner enable VITE_STUDIO_PRODUCT_CORNERS=true. With this capability enabled, the existing section undo, draft save and confirmation path covers shape edits. A built-in layout without components has no new field.
 
+## Verify the compiled files
+
+Running `npm run build` checks every script, stylesheet and module preload linked from the compiled portal, along with the public reporting contact. A missing, empty, wrongly cased or HTML response in place of an asset fails the build. When the optional `studio-flutter` directory exists at the portal root, the same command also checks its dedicated entry, bootstrap and compiled renderer. The browser check above also verifies the renderer when given an external directory. The portal build rejects a copy of this local-only canvas inside `dist` and never uploads it. These file checks do not verify the response headers or caches of a running host.
+
 ## Release boundary
 
 Production builds exclude the opt-in path even if the environment variable is set. Hosting headers have not changed. Review a dedicated hosting policy, content security, read-only asset access, bundle size and real-device parity before considering release. Current coverage excludes checkout, detail pages, shell navigation, branch-specific controls, live offers and customer-specific themes. Stay, Ride and Fuel keep the existing preview.
