@@ -54,10 +54,10 @@ beforeEach(() => {
     asked.push({ method, path, body });
     if (path === '/api/business-os/transit/counter/setup') return json(200, { success: true, currency: 'GHS', paidBy: ['CASH', 'WALLET'], sms: { available: false } });
     if (server.tripsDown && path.startsWith('/api/business-os/transit/counter/trips?')) return json(503, { success: false });
-    if (path.startsWith('/api/business-os/transit/counter/trips?')) return json(200, { success: true, trips: [TRIP, NO_FARE] });
+    if (path.startsWith('/api/business-os/transit/counter/trips?')) return json(200, { success: true, trips: server.trips ?? [TRIP, NO_FARE] });
     if (path === '/api/business-os/transit/counter/trips/trip-1/seats') {
       if (server.seatsDown) return json(500, { success: false, message: 'Internal error' });
-      const seats = seatRows(server.taken);
+      const seats = server.seats ?? seatRows(server.taken);
       return json(200, { success: true, tripId: 'trip-1', currency: 'GHS', availableCount: seats.filter((s) => s.status === 'AVAILABLE').length, totalSeats: 4, seats });
     }
     if (path === '/api/business-os/transit/counter/sales' && method === 'POST') {
@@ -123,7 +123,8 @@ describe('the Ride counter', () => {
 
     const ticket = await screen.findByTestId('counter-ticket');
     expect(sales()).toHaveLength(1);
-    expect(sales()[0].body).toEqual({ tripId: 'trip-1', seatIds: ['1A', '2A'], buyerName: 'Ama Mensah', expectedTotalGhs: '60.00' });
+    expect(sales()[0].body).toEqual({ tripId: 'trip-1', seatIds: ['1A', '2A'], buyerName: 'Ama Mensah', expectedTotalGhs: '60.00', expectedDepartureAt: DEP,
+      expectedSeats: [{ seatId: '1A', row: 1, col: 1, fareGhs: '30.00' }, { seatId: '2A', row: 2, col: 1, fareGhs: '30.00' }] });
     expect(within(ticket).getByTestId('ticket-code').textContent).toBe('ABC234');
     expect(within(ticket).getByText('TRN-1A2B3C4D')).toBeTruthy();
     expect(within(ticket).getByTestId('ticket-seats').textContent).toBe('1A, 2A');
@@ -233,6 +234,66 @@ it('keeps a mismatched ticket unconfirmed and blocks another sale', async () => 
 
 describe('a seat map that could not be read again', () => {
   const again = () => fireEvent.click(screen.getByRole('button', { name: 'Read the seats again' }));
+
+  it.each(['departure', 'vehicle', 'sales closed', 'individual fares', 'seat position'])('requires a fresh cash review when %s changes with the same trip ID and total', async (change) => {
+    const original = { ...TRIP, vehicle: { ...TRIP.vehicle, id: 'coach-one' } };
+    server.trips = [original];
+    open();
+    await chooseTripAndSeats();
+    fireEvent.click(screen.getByRole('button', { name: /Sell for/ }));
+    const dialog = screen.getByRole('dialog');
+    const reviewed = dialog.querySelector('p').textContent;
+    expect(reviewed).toContain('GR-1234-20');
+    if (change === 'departure') server.trips = [{ ...original, departureAt: '2030-01-15T10:00:00.000Z' }];
+    if (change === 'vehicle') server.trips = [{ ...original, vehicle: { ...original.vehicle, id: 'coach-two' } }];
+    if (change === 'sales closed') server.trips = [{ ...original, sellable: false }];
+    if (change === 'seat position') {
+      server.seats = seatRows();
+      server.seats[0].row = 3;
+    }
+    if (change === 'individual fares') {
+      server.seats = seatRows();
+      server.seats[0].fareGhs = '35.00';
+      server.seats[2].fareGhs = '25.00';
+    }
+    fireEvent.click(screen.getByText('Read the seats again').closest('button'));
+    await screen.findByText('Do not take cash');
+    expect(dialog.querySelector('p').textContent).toBe(reviewed);
+    const confirm = screen.getByRole('button', { name: /I have GH₵ 60\.00: sell/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(sales()).toHaveLength(0);
+  });
+
+  it('refreshes departures and seats after a changed trip refusal without taking cash again', async () => {
+    server.sale = () => ({ status: 409, body: { success: false, code: 'TRIP_CHANGED', message: 'The departure or vehicle changed. Check the trip again.' } });
+    open();
+    await chooseTripAndSeats();
+    fireEvent.click(screen.getByRole('button', { name: /Sell for/ }));
+    fireEvent.click(screen.getByRole('button', { name: /: sell/ }));
+    await screen.findByText('The departure or vehicle changed. Check the trip again.');
+    await waitFor(() => expect(asked.filter((r) => r.path.includes('/counter/trips?')).length).toBe(2));
+    expect(asked.filter((r) => r.path.endsWith('/trip-1/seats'))).toHaveLength(2);
+    expect(sales()).toHaveLength(1);
+    expect(screen.queryByTestId('counter-ticket')).toBeNull();
+    expect(screen.queryByText(/Not known whether/)).toBeNull();
+  });
+
+  it('requires reconciliation for a ticket issued for a different departure', async () => {
+    const confirm = server.sale;
+    server.sale = () => {
+      const result = confirm();
+      result.body.ticket = { ...TICKET, departureAt: '2030-01-15T11:00:00.000Z' };
+      return result;
+    };
+    open();
+    await chooseTripAndSeats();
+    fireEvent.click(screen.getByRole('button', { name: /Sell for/ }));
+    fireEvent.click(screen.getByRole('button', { name: /: sell/ }));
+    await screen.findByText(/Not known whether the sale went through/);
+    expect(screen.queryByTestId('counter-ticket')).toBeNull();
+    expect(sales()).toHaveLength(1);
+  });
 
   it('stays on screen marked as old, and sells nothing until it is read', async () => {
     open();

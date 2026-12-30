@@ -9,7 +9,9 @@
 //   GET  /api/business-os/transit/counter/trips/:id/seats       { seats: [{ seatId, row, col, type, tier, status,
 //        fareGhs, heldByYou? }], availableCount, totalSeats }; status AVAILABLE | OCCUPIED | HELD | BLOCKED | SPACE
 //   POST /api/business-os/transit/counter/sales                 { tripId, seatIds, buyerName, buyerPhone?, sendSms?,
-//        expectedTotalGhs } → 201 { booking, ticket, sms }. Cash only, CONFIRMED at once. No idempotency key:
+//        expectedTotalGhs, expectedDepartureAt?, expectedVehicleId?, expectedSeats?: [{ seatId, row, col, fareGhs }] }
+//        → 201 { booking, ticket, sms }.
+//        Cash only, CONFIRMED at once. No idempotency key:
 //        a request that got no answer may still have sold the seats.
 //   GET  /api/business-os/transit/counter/sales/:bookingId/ticket      { ticket } (reprint)
 //   POST /api/business-os/transit/counter/sales/:bookingId/ticket/sms  { ticket, sms } (send again)

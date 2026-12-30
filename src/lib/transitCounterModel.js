@@ -39,6 +39,43 @@ export function totalPesewas(seats, chosen) {
   return total;
 }
 
+/** Take a copy of the offer when the clerk asks to collect cash. Only fields
+ * from this copy can be sent on confirmation. The display and seat details
+ * also catch local changes that leave the trip ID and total unchanged. */
+export function cashReview({ trip, picked, seatById, total, buyer, smsReady }) {
+  if (trip?.sellable !== true || !picked.length || total === null) return null;
+  const departure = trip.departureAt;
+  const vehicle = trip.vehicle?.id;
+  const knownTime = typeof departure === 'string' && Number.isFinite(Date.parse(departure))
+    && new Date(departure).toISOString() === departure;
+  const knownVehicle = typeof vehicle === 'string' && vehicle.length > 0 && vehicle.trim() === vehicle;
+  const seats = picked.map((id) => seatById.get(id));
+  // Some earlier seat maps omit coordinates. A partial list would imply
+  // every chosen seat had been checked, so guard the entire list or omit it.
+  const mapped = seats.every((seat) => Number.isInteger(seat.row) && Number.isInteger(seat.col));
+  return {
+    body: {
+      tripId: trip.id,
+      seatIds: [...picked],
+      buyerName: buyer.name.trim(),
+      ...(buyer.phone.trim() ? { buyerPhone: buyer.phone.trim() } : {}),
+      ...(smsReady && buyer.sms ? { sendSms: true } : {}),
+      expectedTotalGhs: pesewasText(total),
+      ...(knownTime ? { expectedDepartureAt: departure } : {}),
+      ...(knownVehicle ? { expectedVehicleId: vehicle } : {}),
+      ...(mapped ? { expectedSeats: seats.map((seat) => ({
+        seatId: seat.seatId, row: seat.row, col: seat.col, fareGhs: pesewasText(toPesewas(seat.fareGhs)),
+      })) } : {}),
+    },
+    routeName: trip.routeName,
+    origin: trip.origin,
+    destination: trip.destination,
+    departureAt: departure,
+    plate: trip.vehicle?.licensePlate,
+    seats: seats.map((seat) => [seat.row, seat.col, seat.type, seat.tier, toPesewas(seat.fareGhs)]),
+  };
+}
+
 /** The trips that match what the agent typed: route, from, to, or the coach's plate. */
 export function matchTrips(trips, text) {
   const q = String(text || '').trim().toLowerCase();
@@ -108,7 +145,7 @@ export function saleOutcome(err) {
 }
 
 // Refusals after which the seat map is out of date and is read again.
-export const STALE_SEAT_CODES = ['SEATS_TAKEN', 'PRICE_CHANGED', 'SEAT_MAP_CHANGED', 'TRIP_UNAVAILABLE', 'TRIP_CLOSED', 'TRIP_DEPARTED', 'BAD_SEATS', 'SEATS_HELD'];
+export const STALE_SEAT_CODES = ['SEATS_TAKEN', 'PRICE_CHANGED', 'SEAT_MAP_CHANGED', 'TRIP_CHANGED', 'TRIP_UNAVAILABLE', 'TRIP_CLOSED', 'TRIP_DEPARTED', 'BAD_SEATS', 'SEATS_HELD'];
 
 /** The counter sales on a trip's passenger list (manifest.passengers), newest reference first. */
 export function counterSales(manifest) {
