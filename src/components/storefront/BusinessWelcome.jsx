@@ -122,7 +122,17 @@ function ActiveWelcome({ business, category, content, scope, value, onChange, pl
   const canSimulate = category === 'FOOD_BEVERAGE' && business.selfServiceDineIn === true;
   const services = useWelcomeServices({ business, scope, category, content,
     dineOnly: canSimulate && simulation === 'dine', aheadOnly: canSimulate && simulation === 'ahead' });
-  const items = useMemo(() => layoutItems(category, content), [category, content]);
+  const catalogue = useMemo(() => category === 'FUEL' ? [] : layoutItems(category, content), [category, content]);
+  const items = services.items ?? catalogue;
+  // Once a choice expires, a later opening must not re-enter it for the owner.
+  const valid = !selected || selected === 'browse' || services.choices.some((action) => !action.disabled
+    && (action.name === selected || action.options?.some((option) => !option.disabled && option.name === selected)));
+  useLayoutEffect(() => {
+    if (!valid) {
+      setSelected(null);
+      setJump(0);
+    }
+  }, [valid]);
   const logo = welcomeLogo(business.logoUrl);
   function choose(action) {
     setSelected(action);

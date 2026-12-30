@@ -1,16 +1,18 @@
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import BusinessWelcome from '@/components/storefront/BusinessWelcome';
 import { request } from '@/lib/apiCore';
 import { contrast } from '@/lib/look/color';
 import { sameExperience } from '@/lib/storefrontPresentation';
+import { readStations, stationClosedAt } from '@/lib/stationHours';
 import { WELCOME_DEFAULTS, PAPER, edgeTone, validWelcome, welcomeInk, welcomeKept, welcomeLogo } from '@/lib/storefrontWelcome';
 
 vi.mock('@/lib/apiCore', async (original) => ({ ...await original(), request: vi.fn() }));
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
 });
 
@@ -51,6 +53,23 @@ describe('Business welcome preview', () => {
     fireEvent.click(button('Reopen welcome'));
     expect(button('Browse the collection')).toBeVisible();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('goes straight through for a single method, pickup=%s', async (pickup) => {
+    request.mockResolvedValue({ success: true, options: { pickup, delivery: !pickup } });
+    preview('FOOD_BEVERAGE');
+    await waitFor(() => expect(button(/^Order ahead/)).toBeEnabled());
+    fireEvent.click(button(/^Order ahead/));
+    expect(screen.getByText(pickup ? 'Collect your order at the restaurant.' : 'Confirm your address at checkout.')).toBeVisible();
+  });
+
+  it('keeps a real choice when both order methods are supported', async () => {
+    request.mockResolvedValue({ success: true, options: { pickup: true, delivery: true } });
+    preview('FOOD_BEVERAGE');
+    await waitFor(() => expect(button(/^Order ahead/)).toBeEnabled());
+    fireEvent.click(button(/^Order ahead/));
+    expect(button(/^Takeaway/)).toBeEnabled();
+    expect(button(/^Delivery/)).toBeEnabled();
   });
 
   it('offers only confirmed order-ahead methods and keeps the preview separate from service settings', async () => {
@@ -141,6 +160,77 @@ describe('Business welcome preview', () => {
     switchBusiness();
     await waitFor(() => expect(button(/^Send a parcel/)).toBeEnabled());
     expect(request).toHaveBeenLastCalledWith('/api/marketplace/transit/search?businessProfileId=b&date=' + today, expect.anything());
+  });
+
+  it('keeps date search available and retires the selected hotel event when its listing ends', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T09:00:00Z') });
+    request.mockResolvedValue({ success: true, stories: [{
+      id: 'event1', caption: '#event Jazz #eventful', mediaUrl: '/jazz.jpg', businessProfileId: 'a',
+      eventLocation: 'Ballroom', eventStartsAt: '2027-01-01T08:00:00Z', expiresAt: '2027-01-01T09:00:03Z',
+    }] });
+    preview('HOSPITALITY', { rooms: [] });
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(button(/^Find a room/)).toBeEnabled();
+    fireEvent.click(button(/^Events/));
+    expect(screen.getByText('Jazz #eventful')).toBeVisible();
+    expect(screen.getByText(/08:00 · Ballroom/)).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(2950));
+    expect(button(/^Events/)).toBeDisabled();
+    expect(screen.queryByText('Jazz #eventful')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('retires a parcel at departure, then reads the new Ghana day once at midnight', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T23:59:55Z') });
+    request.mockResolvedValueOnce({ success: true, date: '2027-01-01', departures: [{
+      id: 'bus1', status: 'BOARDING', origin: 'Accra', destination: 'Kumasi', businessProfileId: 'a',
+      departureAt: '2027-01-01T23:59:57Z', parcelRequestsOpen: true,
+    }] }).mockResolvedValueOnce({ success: true, date: '2027-01-02', departures: [] });
+    preview('LOGISTICS');
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    fireEvent.click(button(/^Send a parcel/));
+    expect(screen.getByText('Accra → Kumasi')).toBeVisible();
+    expect(screen.getByText(/23:59/)).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1950));
+    expect(button(/^Send a parcel/)).toBeDisabled();
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith('/api/marketplace/transit/search?businessProfileId=a&date=2027-01-02', expect.anything());
+  });
+
+  it('keeps only this business’s active stations in the preview and respects opening and closing times', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T08:59:59Z') });
+    const station = { id: 'one', label: 'East Legon', bizId: 'BIZ-1', businessProfileId: 'a',
+      operatingHours: { fri: '00:00-24:00' },
+      upcomingHoursExceptions: [{ date: '2027-01-01', isClosed: false, openTime: '09:00', closeTime: '09:01' }] };
+    preview('FUEL', { stations: [station, { id: 'two', businessProfileId: 'b', label: 'Other profile' },
+      { id: 'three', bizId: 'BIZ-2', label: 'Other branch' }, { id: 'four', isActive: false, label: 'Inactive' }] }, { bizId: 'BIZ-1' });
+    expect(button(/^Request fuel/)).toBeDisabled();
+    expect(screen.getByText('Closed now')).toBeVisible();
+    fireEvent.click(button(/^Station details/));
+    expect(screen.getByText('East Legon')).toBeVisible();
+    expect(screen.queryByText(/Other profile|Other branch|Inactive/)).toBeNull();
+    fireEvent.click(button('Back to welcome'));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    fireEvent.click(button(/^Request fuel/));
+    expect(screen.getByText('Choose a fuel grade')).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(button(/^Request fuel/)).toBeDisabled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('requests the previous Ghana day for overnight shifts and leaves uncertain hours unconfirmed', async () => {
+    const station = { previousHoursException: { date: '2026-12-31', isClosed: false, openTime: '22:00', closeTime: '01:00' },
+      upcomingHoursExceptions: [{ date: '2027-01-01', isClosed: true }] };
+    request.mockResolvedValue({ success: true, locations: [{ ...station, id: 'one' }] });
+    const [result] = await readStations('BIZ-1');
+    expect(request).toHaveBeenCalledWith('/api/business/BIZ-1/locations?includePreviousDay=1');
+    expect(stationClosedAt(result, new Date('2027-01-01T00:59:00Z'))).toBe(false);
+    const end = new Date('2027-01-01T01:00:00Z');
+    expect(stationClosedAt(station, end)).toBe(true);
+    expect(stationClosedAt({ ...station, country: 'NG' }, end)).toBe(false);
+    expect(stationClosedAt({ operatingHours: { fri: 'closed' } }, end)).toBe(false);
   });
 
   it('reuses active fuel stations without a second read and previews station choice before payment', () => {

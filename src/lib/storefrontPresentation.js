@@ -276,6 +276,10 @@ const inGhana = (options) => { const f = new Intl.DateTimeFormat('en-GB', { time
 const clock = inGhana({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const day = inGhana({ weekday: 'short', day: 'numeric', month: 'short' });
 
+export function welcomeSchedule(iso) {
+  return iso ? { day: day(iso), time: clock(iso) } : {};
+}
+
 /** Departures still to come, soonest first. */
 export function tripItems(trips, now = Date.now()) {
   return (trips || [])

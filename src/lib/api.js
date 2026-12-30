@@ -178,7 +178,8 @@ export const locations = {
   create: (data) => request('/api/business/locations', { method: 'POST', body: JSON.stringify(data) }),
   update: (id, data) => request(`/api/business/locations/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   remove: (id) => request(`/api/business/locations/${id}`, { method: 'DELETE' }),
-  getPublic: (bizId) => request(`/api/business/${bizId}/locations`),
+  // Overnight exceptions can keep a station open after midnight in Ghana.
+  getPublic: (bizId) => request(`/api/business/${bizId}/locations?includePreviousDay=1`),
   searchNearby: (params) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/search/nearby?${qs}`); },
   createTable: (locId, lbl) => request(`/api/business/locations/${locId}/tables`, { method: 'POST', body: JSON.stringify({ label: lbl }) }),
   listTables: (locId) => request(`/api/business/locations/${locId}/tables`),
