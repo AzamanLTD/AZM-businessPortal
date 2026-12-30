@@ -17,8 +17,8 @@
  *     (`selection`), at the price of that choice; the server refuses a sale
  *     that leaves out a size that must be chosen;
  *   - a product with tracked stock (`stockQty` not null) cannot be sold past
- *     what is left, of its size when sizes are counted; a branch's own product (`locationId`) is not sold by a till
- *     that names no branch;
+ *     what is left, of its size when sizes are counted. The till sells only shared products,
+ *     even when the cashier names a branch for a nearby customer.
  *   - cash is the only way to pay; the receipt shows the server's own figures;
  *   - the customer may watch the cart on their own phone and keep the receipt there
  *     (hooks/useLiveBasket.js); a sale never waits for that phone.
@@ -33,6 +33,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
 import { request } from '@/lib/apiCore';
+import { workplaceRequest } from '@/lib/workplaceRequest';
 import { estimateTax as lineTax } from '@/lib/counterModel';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import {
@@ -445,7 +446,8 @@ export default function POS() {
   const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
   // The customer's own phone, showing this cart as it is rung up.
-  const live = useLiveBasket(cart);
+  const live = useLiveBasket(cart, bizProfile?.id);
+  const send = useMemo(() => workplaceRequest(request, bizProfile?.id), [bizProfile?.id]);
   const [activeCategory, setActiveCategory] = useState('ALL');
   const [searchQ, setSearchQ] = useState('');
   const [shown, setShown] = useState(SHOWN);
@@ -469,7 +471,7 @@ export default function POS() {
   const recordSale = async (payload) => {
     let answer;
     try {
-      answer = await request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(payload) });
+      answer = await send('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(payload) });
     } catch (err) {
       if (err?.statusCode >= 500 || err?.statusCode === 408) throw new Error('Sale not confirmed');
       throw err;
@@ -537,7 +539,7 @@ export default function POS() {
   // without the route) blocks nothing; a plain "no" does.
   const settlementQuery = useQuery({
     queryKey: ['pos-settlement', bizProfile?.id, 'tax'],
-    queryFn: () => request('/api/business-os/pos/settlement?includeTax=1'),
+    queryFn: () => send('/api/business-os/pos/settlement?includeTax=1'),
     enabled: canRing && !isAdminView,
     staleTime: 60_000,
     retry: false,
@@ -613,7 +615,7 @@ export default function POS() {
   };
   /** Off altogether, in every size it was put in. */
   const noneOf = (product) => !locked && setCart((prev) => prev.filter((i) => i.id !== product.id));
-  const clearCart = () => setCart([]);
+  const clearCart = () => { live.letGo(); setCart([]); };
 
   // The cart kept up with the catalogue: when the server sends the items
   // again (after a sale, or a refresh), a line that can no longer be sold
@@ -631,15 +633,18 @@ export default function POS() {
   const tillScope = JSON.stringify([bizId, user?.id]);
   const lastScope = useRef(tillScope);
   useEffect(() => {
+    if (!canRing || isAdminView || tillClosed) live.letGo();
     if (lastScope.current === tillScope) return;
     lastScope.current = tillScope;
     live.letGo();
+    live.seen();
+    checkoutIntentRef.current = null;
     setCart([]); setShowPayment(false); setChoosing(null); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
-  }, [tillScope]);
+  }, [tillScope, canRing, isAdminView, tillClosed, live.letGo, live.seen]);
 
   /** A customer's code read by a scanner: their phone, not an item. */
   const connectPhone = async (code) => {
-    if (!canRing || tillClosed) return;
+    if (!canRing || isAdminView || tillClosed || locked) return;
     const why = await live.connect(code);
     if (why) toast.stop(why);
   };
@@ -758,9 +763,14 @@ export default function POS() {
         source: 'POS',
         businessProfileId: bizProfile?.id,
       };
+      // The branch is part of the server fingerprint. A phone going away
+      // after a lost sale reply must not mint a second charge or move a sale.
+      const { liveBasketId, locationId } = live.forSale();
       const reusableKey = resolveIntentKey(checkoutIntentRef.current, checkout);
       if (!reusableKey) {
-        checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout) };
+        checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout), locationId };
+      } else if (locationId && locationId !== checkoutIntentRef.current.locationId) {
+        throw Object.assign(new Error('The branch changed. Check Orders before retrying at the original branch.'), { statusCode: 409 });
       }
       const payload = {
         items: saleItems(cart),
@@ -769,7 +779,7 @@ export default function POS() {
         azmAmount: method !== 'CASH' ? azmAmount : undefined,
         idempotencyKey: checkoutIntentRef.current.key, source: 'POS',
         // Whoever is watching when the server records it keeps the receipt. It is no part of the sale itself.
-        liveBasketId: live.idForSale(),
+        liveBasketId, locationId: checkoutIntentRef.current.locationId,
       };
       if (!online) {
         outbox.enqueue({ type: 'CREATE_ORDER', payload }, {
@@ -784,7 +794,7 @@ export default function POS() {
       // The intent is settled (order created or safely enqueued offline with
       // its key). The next checkout mints a fresh identity.
       checkoutIntentRef.current = null;
-      const watcher = live.basket?.customer?.name ?? null;
+      const watcher = live.basket?.status === 'LIVE' && !data?.duplicate ? live.basket.customer?.name : null;
       live.sold();
       const amounts = receiptAmounts(data?.offline ? null : data, { ...vars.estimate, cashGiven: vars.cashGiven });
       setCompletedOrder({
@@ -793,7 +803,7 @@ export default function POS() {
         paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false,
         receipt: data?.receipt ? { ...data.receipt, name: watcher } : null,
       });
-      clearCart(); setShowPayment(false); setCartOpen(false);
+      setCart([]); setShowPayment(false); setCartOpen(false);
       qc.invalidateQueries({ queryKey: ['orders'] });
       // Stock moved with the sale. A replayed one may already be in the counts held here: those are asked for again.
       if (!data?.offline) refreshAfterSale(data?.duplicate ? null : vars.sold);
@@ -1031,7 +1041,7 @@ export default function POS() {
                 )}
               </div>
             </div>
-            {canRing && !isAdminView && !tillClosed && (online || live.basket) && <CustomerPhone live={live} />}
+            {canRing && !isAdminView && !tillClosed && !completedOrder && (online || live.basket) && <CustomerPhone key={tillScope} live={live} />}
           </header>
 
           <div className="pos-ticket__scroll" hidden={folded}>
@@ -1058,7 +1068,7 @@ export default function POS() {
                 <span className="i-h3">Total</span>
                 <span className="pos-ticket__due-fig i-num" aria-live="polite" data-testid="pos-total">{fmt(total)}</span>
               </div>
-              <Button variant="primary" size="lg" icon={Banknote} onClick={() => setShowPayment(true)} disabled={!canRing || tillClosed} style={{ width: '100%' }}>
+              <Button variant="primary" size="lg" icon={Banknote} onClick={() => { live.cancelConnect(); setShowPayment(true); }} disabled={!canRing || tillClosed} style={{ width: '100%' }}>
                 Charge {fmt(total)}
               </Button>
               {!canRing && <p className="i-small" style={{ margin: 0 }}>Taking payment needs the right to manage orders.</p>}

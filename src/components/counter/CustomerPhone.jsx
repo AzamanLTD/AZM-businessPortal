@@ -1,6 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Avatar, Button } from '@/components/instrument';
 import { Smartphone, X } from '@/components/icons';
+import { useAuth } from '@/lib/AuthContext';
+import { isPresenceCode, presenceBranches } from '@/lib/tillLive';
 
 const line = { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 };
 const words = { flex: 1, minWidth: 0, display: 'grid', gap: 1 };
@@ -17,11 +20,31 @@ function leftWords({ by, name, asked }) {
  * is watching. A first name and a picture is all a shop ever sees of them.
  */
 export default function CustomerPhone({ live }) {
+  const { bizProfile, user, isOwner } = useAuth();
   const [asking, setAsking] = useState(false);
   const [code, setCode] = useState('');
+  const [branchId, setBranchId] = useState('');
   const [refusal, setRefusal] = useState(null);
   const field = useRef(null);
-  const { basket, behind, left, connecting } = live;
+  const { basket, behind, left, connecting, letGo } = live;
+  const nearby = isPresenceCode(code.trim());
+  const branches = useQuery({
+    queryKey: ['pos-presence-branches', bizProfile?.id, user?.id, isOwner],
+    queryFn: () => presenceBranches(bizProfile.id, user.id, isOwner),
+    enabled: Boolean((nearby || basket?.branch) && bizProfile?.id && user?.id),
+    staleTime: 0,
+    retry: false,
+  });
+  const options = branches.isError ? [] : branches.data?.options ?? [];
+  const selected = basket?.branch?.id || branchId;
+  const branch = selected ? options.find((b) => b.id === selected) : branches.data?.sole ? options[0] : null;
+  const checking = branches.isFetching;
+  const canConnect = !connecting && !!code.trim() && (!nearby || (!checking && !!branch));
+
+  // A refreshed list must never silently move a pending or live request.
+  useEffect(() => {
+    if ((basket?.branch || (connecting && nearby)) && !checking && !branch) letGo();
+  }, [basket?.branch, connecting, nearby, checking, branch, letGo]);
 
   if (basket) {
     const waiting = basket.status === 'ASKING';
@@ -34,6 +57,7 @@ export default function CustomerPhone({ live }) {
         <div style={words} role="status" aria-live="polite">
           <span className="i-strong" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{waiting ? 'Asking their phone' : name}</span>
           <span className="i-small">
+            {basket.branch && <>{basket.branch.label} · </>}
             {waiting ? 'They say yes on it.' : behind ? 'The last change has not reached their phone yet.' : 'Sees this on their phone'}
           </span>
         </div>
@@ -44,12 +68,22 @@ export default function CustomerPhone({ live }) {
 
   const connect = async (e) => {
     e.preventDefault();
-    if (!code.trim() || connecting) return;
-    const why = await live.connect(code);
+    if (!canConnect) return;
+    if (nearby) setBranchId(branch.id);
+    const why = await live.connect(code, nearby ? branch : null);
+    if (why === undefined) return;
     if (why) { setRefusal(why); field.current?.select(); return; }
-    setAsking(false); setCode(''); setRefusal(null);
+    shut();
   };
-  const shut = () => { setAsking(false); setCode(''); setRefusal(null); };
+  const shut = () => {
+    live.cancelConnect();
+    setAsking(false); setCode(''); setBranchId(''); setRefusal(null);
+  };
+  const help = !nearby ? 'With Nearby on, type the last four digits of their Azaman ID. Or enter the full ID, scan their shopping code or type its six digits.'
+    : checking ? 'Checking branches…'
+    : !options.length ? 'No branch confirmed. Ask for their shopping code instead.'
+    : !branch ? 'Choose the branch for this sale. They approve on their phone.'
+    : 'They approve on their phone. You can still charge without waiting.';
 
   return (
     <div style={{ display: 'grid', gap: 8 }} data-testid="customer-phone">
@@ -64,14 +98,22 @@ export default function CustomerPhone({ live }) {
           <label className="i-label" htmlFor="pos-customer-code">Customer's code</label>
           <div style={{ display: 'flex', gap: 8 }}>
             <input id="pos-customer-code" ref={field} className="i-input i-num" autoFocus autoComplete="off" spellCheck={false}
-              value={code} onChange={(e) => { setCode(e.target.value); setRefusal(null); }}
+              value={code} readOnly={connecting} onChange={(e) => { setCode(e.target.value); setRefusal(null); }}
               onKeyDown={(e) => { if (e.key === 'Escape') shut(); }}
               aria-invalid={refusal ? true : undefined} aria-describedby="pos-customer-code-help" style={{ flex: 1, minWidth: 0 }} />
-            <Button type="submit" variant="primary" busy={connecting} disabled={!code.trim()}>Connect</Button>
-            <Button variant="ghost" iconOnly icon={X} aria-label="Go on without the customer's phone" onClick={shut} />
+            <Button type="submit" variant="primary" busy={connecting} disabled={!canConnect}>Connect</Button>
+            <Button type="button" variant="ghost" iconOnly icon={X} aria-label="Go on without the customer's phone" onClick={shut} />
           </div>
+          {nearby && options.length > 0 && (
+            <select className="i-input" aria-label="Branch for this sale" style={{ minHeight: 48 }}
+              value={branch?.id ?? ''} disabled={checking || connecting || (branches.data.sole && !!branch)}
+              onChange={(e) => { setBranchId(e.target.value); setRefusal(null); }}>
+              <option value="">Choose your branch</option>
+              {options.map((b) => <option key={b.id} value={b.id}>{b.label}{b.address ? ' · ' + b.address : ''}</option>)}
+            </select>
+          )}
           <p id="pos-customer-code-help" role={refusal ? 'alert' : undefined} className="i-small" style={{ margin: 0, color: refusal ? 'var(--stop)' : undefined }}>
-            {refusal || 'Scan the shopping code in their Azaman app, or type its six digits.'}
+            {refusal || help}
           </p>
         </form>
       ) : (

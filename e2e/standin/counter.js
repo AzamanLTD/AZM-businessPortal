@@ -148,6 +148,10 @@ export function counterStandIn(q, who = null) {
   function recordSale(body) {
     if (!body.idempotencyKey) return bad('idempotencyKey is required.', 400, 'POS_VALIDATION_ERROR');
     if (posOrders.has(body.idempotencyKey)) return ok({ ...posOrders.get(body.idempotencyKey), duplicate: true });
+    const watched = baskets.get(body.liveBasketId);
+    if (watched?.connectedBy === 'PRESENCE' && watched.locationId !== body.locationId) {
+      return bad('Return to the branch where this basket was opened.', 409, 'WRONG_BRANCH');
+    }
     const found = [];
     for (const item of body.items) {
       const product = products.find((p) => p.id === item.productId && p.isActive && p.isAvailable && !p.locationId);
@@ -206,7 +210,6 @@ export function counterStandIn(q, who = null) {
       lines: lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unitPrice: cedi(l.unit), lineTotal: cedi(l.total) })),
     };
     // Whoever is on the basket at this moment keeps the receipt; anybody else may scan it.
-    const watched = baskets.get(body.liveBasketId);
     const kept = watched?.status === 'LIVE';
     if (watched) Object.assign(watched, kept ? { status: 'DONE', orderId: answer.order.id } : { status: 'CLOSED', closedBy: 'SHOP' });
     answer.receipt = { url: `https://azaman.tech/r/till-receipt-${orderSeq}`, kept };
@@ -317,16 +320,30 @@ export function counterStandIn(q, who = null) {
         },
       };
     }],
+    // The till uses the storefront's active branches and each employee's own rights.
+    ['GET', /^\/api\/storefront\/biz-1\/fulfilment-options$/, 'fulfilment-options', () => ok({
+      success: true, options: { pickup: true, delivery: false }, askBranch: locations.length > 1,
+      branches: locations.map(({ id, label, address }) => ({ id, label, address, phone: null })),
+    })],
+    ['GET', /^\/api\/access\/me$/, 'access', () => ok({
+      success: true, user: { id: user.id }, businesses: [{ businessId: bizProfile.id, outletIds: null, business: holds('orders.manage') ? ['orders.manage'] : [], outlets: {} }],
+    })],
     // routes/tillLiveRoutes.js — orders.manage, and only a basket this person opened (docs/till-on-the-phone.md)
     ['POST', /^\/api\/business-os\/pos\/live$/, 'live', (m, body) => {
       if (!holds('orders.manage')) return refused();
       const code = String(body.code || '').trim();
-      const asked = /^(azaman:\/\/id\/)?AZM-\d{9}$/i.test(code);
+      const nearby = /^\d{4}$/.test(code);
+      if (nearby && !body.locationId) return bad('Choose your branch.', 400, 'BRANCH_REQUIRED');
+      if (nearby && (code !== '0007' || !locations.some((b) => b.id === body.locationId))) {
+        return bad('Ask for the shopping code.', 409, 'NEARBY_UNAVAILABLE');
+      }
+      const asked = nearby || /^(azaman:\/\/id\/)?AZM-\d{9}$/i.test(code);
       if (!asked && !/^\d{6}$/.test(code) && !code.startsWith('azaman://shop/')) return bad('Scan the customer\'s code, or type its six digits.', 400, 'CODE_NOT_READ');
       if (!asked && /^\d/.test(code) && code !== SHOPPING_CODE) return bad('This code does not work. Ask the customer to show a new one.', 404, 'CODE_NOT_FOUND');
       const basket = { id: `basket-${baskets.size + 1}`, status: asked ? 'ASKING' : 'LIVE', closedBy: null, revision: 0, connectedBy: asked ? 'ASKED' : 'CODE', locationId: null,
         customer: asked ? null : { name: 'Ama', pictureUrl: null }, lines: [], takenOff: [], subtotalGhs: null, taxLines: [], taxGhs: null, totalGhs: null,
         orderId: null, expiresAt: new Date(Date.now() + (asked ? 3 : 30) * 60_000).toISOString() };
+      if (nearby) Object.assign(basket, { connectedBy: 'PRESENCE', locationId: body.locationId });
       baskets.set(basket.id, basket);
       return ok({ success: true, basket: { ...basket } });
     }],
@@ -393,7 +410,7 @@ export function counterStandIn(q, who = null) {
     }],
   ];
   return {
-    user, bizProfile, isOwner, rights, failing, tabs,
+    user, bizProfile, isOwner, rights, failing, tabs, baskets,
     routes: routes.map(([verb, pattern, feed, answer]) => ({ verb, pattern, feed, answer })),
   };
 }

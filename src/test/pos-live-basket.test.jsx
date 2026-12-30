@@ -26,6 +26,9 @@ vi.mock('@/lib/socket', () => ({ getSocket: () => line.socket }));
 const { default: POS } = await import('@/pages/POS');
 
 const LIVE = '/api/business-os/pos/live';
+const ORDER = '/api/business-os/pos/order';
+let baskets;
+let queries;
 let sent = [];
 let answer; // set to hold back or replace what the server says
 function mount(search = 'till=open&stock=untracked') {
@@ -33,16 +36,18 @@ function mount(search = 'till=open&stock=untracked') {
   const q = new URLSearchParams(search);
   const home = homeStandIn(q);
   const counter = counterStandIn(q, home.who);
+  baskets = counter.baskets;
   serve([...counter.routes, ...home.routes], { failing: home.failing });
   const served = window.fetch;
   sent = []; answer = null;
   window.fetch = async (input, init = {}) => {
     const one = { method: (init.method || 'GET').toUpperCase(), path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''), body: init.body ? JSON.parse(init.body) : null };
-    sent.push(one);
+    sent.push({ ...one, workplace: new Headers(init.headers).get('x-azaman-business') });
     return (await answer?.(one)) ?? served(input, init);
   };
   const auth = { user: home.user, bizProfile: home.bizProfile, isAdmin: home.isAdmin, isAdminView: home.isAdmin, isOwner: home.isOwner };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
+  queries = client;
   return render(
     <QueryClientProvider client={client}>
       <AuthContext.Provider value={auth}>
@@ -55,6 +60,18 @@ const item = (name) => screen.getAllByTestId('pos-item').find((b) => b.textConte
 const ready = () => waitFor(() => expect(item('Kelewele').disabled).toBe(false));
 const phone = () => screen.getByTestId('customer-phone');
 const changes = () => sent.filter((r) => r.method === 'PUT' && r.path.startsWith(LIVE)).map((r) => r.body);
+const requests = () => sent.filter((r) => r.path === LIVE).map((r) => r.body);
+const branchPicker = () => screen.findByRole('combobox', { name: 'Branch for this sale' });
+const connect = () => screen.getByRole('button', { name: 'Connect' });
+const respond = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+async function enterFour(code = '0007') {
+  fireEvent.click(await screen.findByRole('button', { name: 'Show it on their phone' }));
+  fireEvent.change(screen.getByLabelText("Customer's code"), { target: { value: code } });
+  return branchPicker();
+}
+function signal(basket) {
+  act(() => line.handlers.get('till_customer_changed')({ basket: { ...basket } }));
+}
 async function typeCode(code) {
   fireEvent.click(await screen.findByRole('button', { name: 'Show it on their phone' }));
   fireEvent.change(screen.getByLabelText("Customer's code"), { target: { value: code } });
@@ -71,6 +88,177 @@ beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
 afterEach(() => { cleanup(); });
 
 describe('the customer’s phone at the till', () => {
+  it('uses the exact selected branch for the last four digits, the basket and the receipt', async () => {
+    mount('till=open&stock=untracked&branches=2'); await ready();
+    const select = await enterFour();
+    expect(select).toHaveValue('');
+    expect(connect()).toBeDisabled();
+    fireEvent.submit(select.closest('form'));
+    expect(requests()).toEqual([]);
+    fireEvent.change(select, { target: { value: 'loc-2' } });
+    fireEvent.click(connect());
+    await waitFor(() => expect(phone()).toHaveTextContent('Asking their phone'));
+    expect(phone()).toHaveTextContent('East Legon branch');
+    expect(requests()).toEqual([{ code: '0007', locationId: 'loc-2' }]);
+    const asked = baskets.get('basket-1');
+    signal({ ...asked, customer: { name: 'Hidden' } });
+    signal({ ...asked, status: 'LIVE', locationId: 'loc-1', customer: { name: 'Wrong branch' } });
+    expect(phone()).not.toHaveTextContent(/Hidden|Wrong branch/);
+    expect(phone()).toHaveAttribute('data-status', 'ASKING');
+    fireEvent.click(item('Kelewele'));
+    await waitFor(() => expect(asked.lines).toEqual([{ productId: 'p4', quantity: 1 }]));
+    Object.assign(asked, { status: 'LIVE', customer: { name: 'Ama' } });
+    signal(asked);
+    expect(phone()).toHaveTextContent('Ama');
+    fireEvent.click(item('Kelewele'));
+    await waitFor(() => expect(asked.lines).toEqual([{ productId: 'p4', quantity: 2 }]));
+    await pay();
+    expect(sent.find((r) => r.path === ORDER).body).toMatchObject({ liveBasketId: asked.id, locationId: 'loc-2' });
+    expect(sent.filter((r) => r.path.startsWith(LIVE) || r.path === ORDER).every((r) => r.workplace === 'biz-1')).toBe(true);
+    expect(screen.getByTestId('receipt-kept')).toHaveTextContent("The receipt is on Ama's phone");
+  });
+
+  it('can sell at the only branch before approval and shows a scannable receipt, without a name', async () => {
+    mount(); await ready();
+    expect(await enterFour()).toHaveValue('loc-1');
+    fireEvent.click(connect());
+    await waitFor(() => expect(phone()).toHaveTextContent('Asking their phone'));
+    expect(requests()).toEqual([{ code: '0007', locationId: 'loc-1' }]);
+    fireEvent.click(item('Kelewele'));
+    await pay();
+    expect(sent.find((r) => r.path === ORDER).body).toMatchObject({ liveBasketId: 'basket-1', locationId: 'loc-1' });
+    expect(baskets.get('basket-1').status).toBe('CLOSED');
+    expect(screen.getByTestId('receipt-code')).toBeInTheDocument();
+    expect(screen.queryByTestId('receipt-kept')).toBeNull();
+  });
+
+  it('retries an unanswered sale at its original branch even if the customer has left', async () => {
+    mount('till=open&stock=untracked&branches=2'); await ready();
+    fireEvent.change(await enterFour(), { target: { value: 'loc-2' } });
+    fireEvent.click(connect());
+    await waitFor(() => expect(phone()).toHaveTextContent('Asking their phone'));
+    fireEvent.click(item('Kelewele'));
+    const orders = () => sent.filter((r) => r.path === ORDER).map((r) => r.body);
+    answer = (r) => r.path === ORDER && orders().length === 1 ? respond({ success: true }) : null;
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '200' } });
+    const confirm = screen.getByRole('button', { name: /Confirm payment/ });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/may have gone through/), expect.anything()));
+    signal({ ...baskets.get('basket-1'), status: 'CLOSED', closedBy: 'CUSTOMER' });
+    fireEvent.click(confirm);
+    await screen.findByTestId('receipt-total');
+    expect(orders()).toHaveLength(2);
+    expect(orders()[1]).toMatchObject({ locationId: 'loc-2', idempotencyKey: orders()[0].idempotencyKey });
+    expect(orders()[1]).not.toHaveProperty('liveBasketId');
+  });
+
+  it('never distinguishes a miss from a duplicate and still accepts the shopping code without a branch', async () => {
+    mount(); await ready();
+    await enterFour('9999');
+    fireEvent.click(connect());
+    const message = (await screen.findByRole('alert')).textContent;
+    expect(message).toMatch(/shopping code/);
+    answer = (r) => r.path === LIVE && r.body.code === '8888'
+      ? respond({ success: false, code: 'NEARBY_UNAVAILABLE', message: 'Two possible customers' }, 409) : null;
+    const field = screen.getByLabelText("Customer's code");
+    fireEvent.change(field, { target: { value: '8888' } });
+    fireEvent.click(connect());
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    fireEvent.change(field, { target: { value: '482913' } });
+    fireEvent.click(connect());
+    await waitFor(() => expect(phone()).toHaveTextContent('Ama'));
+    expect(requests().at(-1)).toEqual({ code: '482913' });
+  });
+
+  it('requires the cashier’s own branch grant and lets go when a refresh withdraws it', async () => {
+    mount('till=open&stock=untracked&branches=2&as=staff&rights=orders.manage,orders.view,products.view,restaurant.menu.view');
+    let allowed = true;
+    answer = (r) => r.path === '/api/access/me?business=biz-1' ? respond({
+      success: true, user: { id: 77 }, businesses: [{ businessId: 'biz-1', outletIds: null,
+        business: ['orders.view'], outlets: { 'loc-2': allowed ? ['orders.manage'] : [] } }],
+    }) : null;
+    const select = await enterFour();
+    expect(select).toHaveValue('');
+    expect(select).not.toHaveTextContent('Osu');
+    fireEvent.change(select, { target: { value: 'loc-2' } });
+    fireEvent.click(connect());
+    await waitFor(() => expect(phone()).toHaveTextContent('Asking their phone'));
+    allowed = false;
+    await act(async () => queries.invalidateQueries({ queryKey: ['pos-presence-branches'] }));
+    await waitFor(() => expect(baskets.get('basket-1').status).toBe('CLOSED'));
+    signal({ ...baskets.get('basket-1'), status: 'LIVE', customer: { name: 'Old customer' } });
+    expect(phone()).not.toHaveTextContent('Old customer');
+  });
+
+  it('does not guess an outlet when the active list fails, and keeps full IDs usable', async () => {
+    mount('till=open&stock=untracked&fail=fulfilment-options'); await ready();
+    await typeCode('0007');
+    await screen.findByText(/No branch confirmed/);
+    expect(connect()).toBeDisabled();
+    expect(requests()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Customer's code"), { target: { value: 'AZM-000000123' } });
+    fireEvent.click(connect());
+    await waitFor(() => expect(phone()).toHaveTextContent('Asking their phone'));
+    expect(requests()).toEqual([{ code: 'AZM-000000123' }]);
+  });
+
+  it('rejects a response from another branch before sending any items', async () => {
+    mount(); await ready();
+    answer = (r) => r.path === LIVE ? respond({ success: true, basket: {
+      id: 'other', status: 'ASKING', connectedBy: 'PRESENCE', locationId: 'loc-2', customer: { name: 'Wrong' },
+    } }) : null;
+    fireEvent.click(item('Kelewele'));
+    await enterFour();
+    fireEvent.click(connect());
+    expect(await screen.findByRole('alert')).toHaveTextContent('shopping code');
+    expect(changes()).toEqual([]);
+    expect(sent.some((r) => r.path === LIVE + '/other/let-go')).toBe(true);
+  });
+
+  it('forgets the entered digits and rejects a late connection when a sale finishes first', async () => {
+    mount(); await ready();
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    answer = (r) => r.path === LIVE ? held : null;
+    fireEvent.click(item('Kelewele'));
+    await enterFour();
+    fireEvent.click(connect());
+    await waitFor(() => expect(requests()).toHaveLength(1));
+    await pay();
+    expect(sent.find((r) => r.path === ORDER).body).not.toHaveProperty('liveBasketId');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(within(phone()).getByRole('button', { name: 'Show it on their phone' }));
+    expect(screen.getByLabelText("Customer's code")).toHaveValue('');
+    await act(async () => release(respond({ success: true, basket: {
+      id: 'late', status: 'ASKING', connectedBy: 'PRESENCE', locationId: 'loc-1',
+    } })));
+    await waitFor(() => expect(sent.some((r) => r.path === LIVE + '/late/let-go')).toBe(true));
+    expect(changes()).toEqual([]);
+    expect(phone()).not.toHaveTextContent('Asking their phone');
+  });
+
+  it('drops a cancelled request that returns after connecting at another branch', async () => {
+    mount('till=open&stock=untracked&branches=2'); await ready();
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    answer = (r) => r.path === LIVE && r.body.locationId === 'loc-1' ? held : null;
+    fireEvent.change(await enterFour(), { target: { value: 'loc-1' } });
+    fireEvent.click(connect());
+    await waitFor(() => expect(requests()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: "Go on without the customer's phone" }));
+    fireEvent.change(await enterFour(), { target: { value: 'loc-2' } });
+    await waitFor(() => expect(connect()).toBeEnabled());
+    fireEvent.click(connect());
+    await waitFor(() => expect(phone()).toHaveTextContent('Asking their phone'));
+    await act(async () => release(respond({ success: true, basket: {
+      id: 'late', status: 'ASKING', connectedBy: 'PRESENCE', locationId: 'loc-1',
+    } })));
+    await waitFor(() => expect(sent.some((r) => r.path === LIVE + '/late/let-go')).toBe(true));
+    expect(phone()).toHaveTextContent('East Legon');
+    expect(sent.some((r) => r.path === LIVE + '/late' && r.method === 'PUT')).toBe(false);
+  });
+
   it('shows who is watching, and sends the whole cart, without a price, for every change', async () => {
     mount(); await ready();
     fireEvent.click(item('Kelewele'));
