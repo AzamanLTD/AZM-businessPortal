@@ -231,12 +231,12 @@ export async function request(path, options = {}) {
     if (data.productId) err.productId = data.productId; // the one line of many that was refused
     if (data.triesLeft !== undefined) err.triesLeft = data.triesLeft; // a parcel's code typed wrong
     if (data.requiredPermission !== undefined) err.requiredPermission = data.requiredPermission;
-    // A 403 that names a right (requirePermission's refusal) proves the
-    // cached permission view is stale (revoked role/permission). Invalidate
-    // it so usePermission asks the server for the real set once. Other 403s
-    // (business not verified, owner-only, admin view) say nothing about the
-    // person's rights and do not cost a request.
-    if (res.status === 403 && namesARight(data)) invalidatePermissionCache();
+    // A transaction can lose its grant after the route's initial check.
+    // Refresh rights once in either case. Unrelated refusals such as a
+    // verification requirement say nothing about the person's grants.
+    if (res.status === 403 && (data.code === 'WORK_ACCESS_CHANGED' || namesARight(data))) {
+      invalidatePermissionCache();
+    }
     if (res.status === 402) {
       err.violations = data.violations; err.tier = data.tier; err.stakedBalance = data.stakedBalance;
     }

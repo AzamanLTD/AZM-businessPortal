@@ -184,7 +184,12 @@ function Floor({ who }) {
     const fresh = data.alerts.filter((alert) => !seen.current.has(alertKey(alert)));
     seen.current = new Set(data.alerts.map(alertKey));
     if (!data.onDuty) { setNote(null); return; }
-    if (!fresh.length || !looking.current) return;
+    if (!fresh.length || !looking.current) {
+      // A changed floor can remove a ticket without adding another alert.
+      // Retire the previous announcement without repeating the remaining ones.
+      setHeard((last) => (last.text ? { ...last, text: '' } : last));
+      return;
+    }
     setHeard((last) => ({
       id: last.id + 1,
       text: fresh.map((alert) => `${nameOf(alert)}: ${alert.kind === 'ESTIMATE' ? estimateText(alert, Date.now()) : REASON[alert.kind].text}.`).join(' '),
@@ -278,9 +283,14 @@ function Floor({ who }) {
                   <span className="i-strong" style={{ overflowWrap: 'anywhere' }}>{nameOf(table)}</span>
                   {table.kinds.map((kind) => <Tag key={kind} tone={REASON[kind].tone}>{REASON[kind].text}</Tag>)}
                   {table.estimates.map((alert) => (
-                    <Tag key={alert.ticketId} tone={estimateDue(alert, attention.dataUpdatedAt) ? 'hold' : 'neutral'}>
-                      {estimateText(alert, attention.dataUpdatedAt)}
-                    </Tag>
+                    <span key={alert.ticketId} style={{ display: 'inline-grid', maxWidth: '100%', minWidth: 0, gap: 2 }}>
+                      <Tag tone={estimateDue(alert, attention.dataUpdatedAt) ? 'hold' : 'neutral'}>
+                        {estimateText(alert, attention.dataUpdatedAt)}
+                      </Tag>
+                      {alert.dishSummary && (
+                        <span className="i-small" style={{ overflowWrap: 'anywhere' }}>{alert.dishSummary}</span>
+                      )}
+                    </span>
                   ))}
                   {table.mine ? <span className="i-small">Your table</span> : (
                     <Button style={TALL} busy={taking === table.tabId} disabled={taking !== null}

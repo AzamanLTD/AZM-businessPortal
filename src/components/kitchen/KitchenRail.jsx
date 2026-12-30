@@ -15,6 +15,8 @@
  */
 import { useEffect, useState } from 'react';
 import KitchenEstimate from './KitchenEstimate';
+import KitchenInstructions from './KitchenInstructions';
+import { awaitingInstructions } from '@/lib/kitchenInstructions';
 import { AlertTriangle, Clock } from '@/components/icons';
 
 import { Button, Skel, Tag } from '@/components/instrument';
@@ -55,7 +57,8 @@ export function WaitingSteps({ ticket, act, moving }) {
   );
 }
 
-function RailTicket({ ticket, estimateOptions, step, canMove, moving, onMove, now, isNew, act }) {
+function RailTicket({ ticket, estimateOptions, instructionOptions, step, canMove, moving, onMove, now, isNew, act }) {
+  const paused = awaitingInstructions(ticket, instructionOptions);
   const age = ticketAge(ticket, now);
   const { background, border, ...inks } = PAPER[age.tone];
   const items = ticket.items || [];
@@ -109,12 +112,10 @@ function RailTicket({ ticket, estimateOptions, step, canMove, moving, onMove, no
           </li>
         ))}
       </ul>
-      {ticket.specialInstructions && (
-        <div style={{ padding: '0 14px 10px', font: 'italic 400 13px/1.4 var(--font)', color: 'var(--text-2)' }}>“{ticket.specialInstructions}”</div>
-      )}
-      <KitchenEstimate ticket={ticket} options={estimateOptions} />
+      <KitchenInstructions ticket={ticket} options={instructionOptions} />
+      <KitchenEstimate ticket={ticket} options={paused ? { ...estimateOptions, manage: false } : estimateOptions} />
       {waiting && act && <div style={{ padding: '0 14px 14px' }}><WaitingSteps ticket={ticket} act={act} moving={moving} /></div>}
-      {canMove && step && (
+      {canMove && !paused && step && (
         <div style={{ padding: '0 14px 14px' }}>
           <Button size="lg" busy={moving} onClick={() => onMove(ticket)} style={{ width: '100%' }} aria-label={`${step}, ticket ${ticket.ticketNumber}`}>{step}</Button>
         </div>
@@ -127,7 +128,7 @@ function RailTicket({ ticket, estimateOptions, step, canMove, moving, onMove, no
  * `sources` is { cooking, ready, served }: each { tickets, loading, failed } or
  * omitted. A rail whose answer failed says so instead of looking empty.
  */
-export default function KitchenRail({ sources, estimateOptions, canMove, movingId, onMove, servedShown, onShowMore, newIds, act }) {
+export default function KitchenRail({ sources, estimateOptions, instructionOptions, canMove, movingId, onMove, servedShown, onShowMore, newIds, act }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -167,7 +168,8 @@ export default function KitchenRail({ sources, estimateOptions, canMove, movingI
               <ul style={{ margin: 0, padding: 0, display: 'grid', gap: 8 }}>
                 {column.tickets.map((ticket) => (
                   <RailTicket
-                    key={ticket.id} ticket={ticket} estimateOptions={estimateOptions} now={now} step={column.step} canMove={canMove}
+                    key={ticket.id} ticket={ticket} estimateOptions={estimateOptions} instructionOptions={instructionOptions}
+                    now={now} step={column.step} canMove={canMove}
                     moving={movingId === ticket.id} onMove={onMove} act={act} isNew={newIds?.has(ticket.id)}
                   />
                 ))}

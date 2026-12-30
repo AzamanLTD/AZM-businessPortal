@@ -32,6 +32,8 @@ import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenDishes from '@/components/kitchen/KitchenDishes';
 import KitchenControls from '@/components/kitchen/KitchenControls';
 import KitchenEstimate from '@/components/kitchen/KitchenEstimate';
+import KitchenInstructions from '@/components/kitchen/KitchenInstructions';
+import { awaitingInstructions, changeInstructions } from '@/lib/kitchenInstructions';
 import { changeKitchenTicket, kitchenChangeMessage, reviewedTicket } from '@/lib/kitchenChange';
 import { reviseEstimate } from '@/lib/kitchenEstimate';
 import KitchenRail, { WaitingSteps } from '@/components/kitchen/KitchenRail';
@@ -272,6 +274,33 @@ export default function RestaurantKitchen() {
     businessId, manage: manage && view.can && ask, busy: Boolean(running(estimate)),
     send: (ticket, minutes) => estimate.mutateAsync({ at: businessId, ticket, minutes }).catch(() => {}),
   };
+  const instructions = useMutation({
+    retry: false,
+    networkMode: 'always',
+    gcTime: 0,
+    mutationFn: changeInstructions,
+    onSuccess: (_saved, { at, acknowledge }) => told(at, () => toast.go(acknowledge
+      ? 'Instructions acknowledged' : 'Instructions added. Review the updated ticket.')),
+    onError: (err, { at }) => told(at, () => toast.stop(err.statusCode === 403
+      ? 'You cannot change instructions at this outlet.'
+      : err.statusCode === 409
+        ? 'This ticket changed. Check its instructions again.'
+        : 'Update not confirmed. Check the ticket and speak to the kitchen directly.')),
+    // Keep progress blocked until we have requested the current kitchen
+    // state, even when only the response to the change went missing.
+    onSettled: async (_saved, _err, { at }) => {
+      const queryKey = qk.kitchen.tickets(at);
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey });
+    },
+  });
+  const instructionOptions = {
+    businessId, manage: estimateOptions.manage,
+    enabled: (mode === 'rail' ? cooking : board).data?.board?.instructionReview === true,
+    busy: Boolean(running(instructions) || running(estimate) || running(assign) || movingId || steppingId),
+    savingId: running(instructions)?.ticket.id,
+    change: (ticket, acknowledge, note) => instructions.mutateAsync({ at: businessId, ticket, acknowledge, note }).catch(() => {}),
+  };
   const dishes = useMemo(
     () => new Map(shown.flatMap((t) => t.items || []).filter((i) => i.productId).map((i) => [i.productId, i.name || 'A dish'])),
     [shown],
@@ -418,6 +447,7 @@ export default function RestaurantKitchen() {
       {mode === 'dishes' ? <KitchenDishes key={businessId} businessId={businessId} soldOut={soldOut} /> : mode === 'rail' ? (
         <KitchenRail
           estimateOptions={estimateOptions}
+          instructionOptions={instructionOptions}
           newIds={alert.newIds}
           canMove={manage}
           act={act}
@@ -468,6 +498,7 @@ export default function RestaurantKitchen() {
             const items = order.items || [];
             const done = items.filter((i) => i.status === 'READY' || i.status === 'SERVED').length;
             const step = TICKET_STEP[order.status];
+            const paused = awaitingInstructions(order, instructionOptions);
             const waitingOn = chefName(order.employeeId);
             return (
               <Card key={order.id} data-testid={`ticket-${order.ticketNumber}`} data-new={alert.newIds.has(order.id) || undefined} style={{ overflow: 'hidden', ...(alert.newIds.has(order.id) ? { outline: '3px solid var(--accent)' } : {}) }}>
@@ -487,7 +518,7 @@ export default function RestaurantKitchen() {
                     <TicketTimer ticket={order} onThreshold={onThreshold} />
                   </div>
                 </CardHead>
-                <KitchenEstimate ticket={order} options={estimateOptions} />
+                <KitchenEstimate ticket={order} options={paused ? { ...estimateOptions, manage: false } : estimateOptions} />
 
                 {isWaiting(order) && (
                   <div className="i-small" data-testid={`ticket-reason-${order.ticketNumber}`} style={{ padding: '10px 20px', borderBottom: '1px solid var(--line)' }}>
@@ -501,11 +532,7 @@ export default function RestaurantKitchen() {
                     Allergy: {order.allergyAlerts.map(asWords).join(', ')}
                   </div>
                 )}
-                {order.specialInstructions && (
-                  <div style={{ padding: '10px 20px', background: 'var(--surface-sunk)', borderBottom: '1px solid var(--line)', font: 'italic 400 14px/1.45 var(--font)', color: 'var(--text-2)' }}>
-                    “{order.specialInstructions}”
-                  </div>
-                )}
+                <KitchenInstructions ticket={order} options={instructionOptions} />
 
                 <CardBody style={{ padding: 0 }}>
                   {items.map((item) => {
@@ -526,7 +553,7 @@ export default function RestaurantKitchen() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', flex: 'none' }}>
-                          {manage && open && itemNext && (
+                          {manage && !paused && open && itemNext && (
                             <Button size="sm" busy={steppingId === item.id} onClick={() => itemStep.mutate({ ...reviewedTicket(order, businessId), how: 'item', itemId: item.id, status: itemNext })}>
                               {ITEM_STEP[item.status]}
                             </Button>
@@ -547,7 +574,7 @@ export default function RestaurantKitchen() {
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '12px 20px', flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 0 }}>
-                    {manage && chefs.length > 0 && (order.status === 'NEW' || order.status === 'PREPARING') ? (
+                    {manage && !paused && chefs.length > 0 && (order.status === 'NEW' || order.status === 'PREPARING') ? (
                       <Select
                         aria-label={`Chef for ticket ${order.ticketNumber}`}
                         value={order.employeeId || ''}
@@ -562,7 +589,7 @@ export default function RestaurantKitchen() {
                       <Tag>Chef: {waitingOn || 'assigned'}</Tag>
                     ) : null}
                   </div>
-                  {manage && step && (
+                  {manage && !paused && step && (
                     <Button size="lg" busy={movingId === order.id} onClick={() => move(order)}>
                       {step}
                     </Button>

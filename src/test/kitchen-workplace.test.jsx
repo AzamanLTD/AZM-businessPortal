@@ -521,3 +521,130 @@ describe('Dining room estimates', () => {
     expect(asked(TEMA.id, 'PATCH')).toHaveLength(0);
   });
 });
+
+describe('Dining room preparation changes', () => {
+  const addButton = 'Add instruction, ticket 1';
+  const reviewButton = 'I have read the update, ticket 1';
+  const instructionsPath = '/api/business-os/restaurant/kds/biz-osu-t1/instructions';
+  const note = 'Keep the sauce separate';
+  const combined = `No onions\n${note}`;
+  const active = (changes = {}) => Object.assign(db[OSU.id][0], {
+    dineInTab: { id: 'tab', status: 'OPEN' }, specialInstructions: 'No onions', needsInstructionReview: false,
+    ...changes,
+  });
+  function support(patch) {
+    held = (call) => {
+      if (call.method === 'PATCH') return patch(call);
+      if (call.business !== OSU.id || !/\/restaurant\/kds(\?|$)/.test(call.path)) return undefined;
+      const result = respond(call);
+      result[1].board.instructionReview = true;
+      return result;
+    };
+  }
+  async function enter(text) {
+    fireEvent.click(await screen.findByRole('button', { name: addButton }));
+    fireEvent.change(screen.getByLabelText('Additional instruction, ticket 1'), { target: { value: text } });
+    return screen.getByRole('button', { name: 'Send update' });
+  }
+
+  it('appends on the rail and keeps all progress paused on both views until explicit review is confirmed', async () => {
+    const order = active();
+    const add = deferred();
+    const review = deferred();
+    support(({ path }) => path.endsWith('/acknowledge') ? review.promise : add.promise);
+    open();
+    const submit = await enter(`  ${note}  `);
+    expect(screen.getByText(/Tell the kitchen directly about urgent changes/)).toBeInTheDocument();
+    fireEvent.click(submit);
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(1));
+    expect(asked(OSU.id, 'PATCH')[0]).toMatchObject({
+      path: instructionsPath,
+      body: { locationId: order.locationId, expectedUpdatedAt: initialTime, note },
+    });
+    expect(screen.queryByText(/Instructions added/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start cooking, ticket 1' })).toBeNull();
+    Object.assign(order, { updatedAt: assignedTime, specialInstructions: combined, needsInstructionReview: true });
+    add.resolve([200, { success: true, order }]);
+    await screen.findByText(/Instructions added/);
+    await screen.findByText(/No onions Keep the sauce separate/);
+    expect(screen.queryByRole('button', { name: 'Start cooking, ticket 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set ready time, ticket 1' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
+    const card = within(await screen.findByTestId('ticket-1'));
+    expect(card.getByText(/Instructions changed/)).toBeInTheDocument();
+    expect(card.queryByRole('button', { name: /Start|Set ready time|Add instruction/ })).toBeNull();
+    expect(card.queryByLabelText('Chef for ticket 1')).toBeNull();
+    const read = await card.findByRole('button', { name: reviewButton });
+    await waitFor(() => expect(read).toBeEnabled());
+    fireEvent.click(read);
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(2));
+    expect(asked(OSU.id, 'PATCH')[1].path).toBe(`${instructionsPath}/acknowledge`);
+    expect(asked(OSU.id, 'PATCH')[1].body).toEqual({ locationId: order.locationId, expectedUpdatedAt: assignedTime });
+    expect(card.queryByRole('button', { name: 'Start cooking' })).toBeNull();
+    expect(screen.queryByText('Instructions acknowledged')).toBeNull();
+    Object.assign(order, { updatedAt: '2026-12-29T18:04:02.005Z', needsInstructionReview: false });
+    review.resolve([200, { success: true, order }]);
+    await screen.findByText('Instructions acknowledged');
+    await card.findByRole('button', { name: 'Start cooking' });
+    expect(card.getByRole('button', { name: 'Start' })).toBeEnabled();
+    expect(card.getByLabelText('Chef for ticket 1')).toBeEnabled();
+    expect(card.getByText(/No onions Keep the sauce separate/)).toBeInTheDocument();
+  });
+
+  it('hides new controls on a legacy board and when a dish is already on the pass', async () => {
+    const order = active();
+    open();
+    await screen.findByText(/No onions/);
+    expect(screen.queryByRole('button', { name: addButton })).toBeNull();
+    order.items.push({ ...order.items[0], id: 'other', name: 'First course', status: 'READY' });
+    support();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText(/First course/);
+    expect(screen.queryByRole('button', { name: addButton })).toBeNull();
+    expect(asked(OSU.id, 'PATCH')).toEqual([]);
+  });
+
+  it('counts the original note and separator, and retires a draft when the ticket changes', async () => {
+    const order = active();
+    support();
+    open();
+    const send = await enter('x'.repeat(491));
+    expect(send).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Additional instruction, ticket 1'), { target: { value: 'x'.repeat(490) } });
+    expect(send).toBeEnabled();
+    order.updatedAt = assignedTime;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('This ticket changed. Read it before adding a note.');
+    expect(screen.queryByRole('button', { name: 'Send update' })).toBeNull();
+    expect(asked(OSU.id, 'PATCH')).toEqual([]);
+  });
+
+  it.each([
+    [409, { success: false }, /Check its instructions again/],
+    [403, { success: false }, /cannot change instructions/],
+    [200, { success: true, order: { id: 'biz-osu-t1', updatedAt: assignedTime, specialInstructions: note, needsInstructionReview: true } }, /Update not confirmed/],
+  ])('never claims a change if the receipt is refused or missing prior instructions (%i)', async (status, answer, text) => {
+    active();
+    support(() => [status, answer]);
+    open();
+    fireEvent.click(await enter(note));
+    await screen.findByText(text);
+    expect(screen.queryByText(/Instructions added/)).toBeNull();
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('never announces the last workplace’s change after switching kitchens', async () => {
+    const order = active();
+    const pending = deferred();
+    support(() => pending.promise);
+    const page = open();
+    fireEvent.click(await enter(note));
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(1));
+    page.show(TEMA);
+    await screen.findByText('Tema dish 1');
+    pending.resolve([200, { success: true, order: { ...order, updatedAt: assignedTime, specialInstructions: combined, needsInstructionReview: true } }]);
+    await settle();
+    expect(screen.queryByText(/Instructions added|No onions|Keep the sauce/)).toBeNull();
+    expect(asked(TEMA.id, 'PATCH')).toHaveLength(0);
+  });
+});
