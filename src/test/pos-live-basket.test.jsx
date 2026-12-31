@@ -543,3 +543,166 @@ describe('the customer’s phone at the till', () => {
     expect(screen.queryByTestId('customer-phone')).toBeNull();
   });
 });
+describe('numbered units at the Shop counter', () => {
+  const serialItem = (id, name) => ({
+    id, name, priceGhs: '20.00', stockQty: 4, soldOut: false,
+    serialRequired: true, serialSaleReady: true,
+  });
+  const stock = [serialItem('r1', 'Radio'), serialItem('r2', 'Handset')];
+  const counter = (rows = stock, options = {}) => r => {
+    if (r.path.includes('/pos/settlement?')) return respond({
+      success: true, available: true, currency: 'GHS', taxRules: [], methods: ['CASH'],
+      branches: [], branchRequired: false, serialSaleReady: true, ...options,
+    });
+    if (r.path.includes('/pos/products?')) return respond({ success: true, products: rows, nextCursor: null });
+    if (r.path === ORDER) {
+      const qty = r.body.items.reduce((n, i) => n + i.quantity, 0);
+      return respond({
+        success: true, computedGrand: String(qty * 20), change: String(200 - qty * 20),
+        serialUnitCount: r.body.items.reduce((n, i) => n + (i.serialNumbers?.length || 0), 0),
+        order: { id: 'sale-1', status: 'COMPLETED', currency: 'GHS', businessProfileId: 'biz-1',
+          idempotencyKey: r.body.idempotencyKey },
+      });
+    }
+    if (r.path.endsWith('/sale-1/undo')) return respond({
+      success: true, order: { id: 'sale-1', status: 'CANCELLED' }, already: false,
+      serialUnitCount: 2, giveBackGhs: '40.00', countByHand: [],
+    });
+    return null;
+  };
+  const sale = () => sent.filter(r => r.path === ORDER);
+  const confirm = () => screen.getByRole('button', { name: 'Confirm payment' });
+  const enter = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const begin = async (items = ['Radio'], respondTo = counter()) => {
+    mount('type=RETAIL&till=open', respondTo);
+    await waitFor(() => expect(item('Radio')).toBeEnabled());
+    items.forEach(name => fireEvent.click(item(name)));
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '200' } });
+  };
+
+  it('requires the actual units on sale and return and keeps them off receipts and the phone', async () => {
+    await begin(['Radio', 'Handset']);
+    expect(confirm()).toBeDisabled();
+    enter('Serial numbers for Radio', 'Case-123');
+    enter('Serial numbers for Handset', 'case-123');
+    expect(confirm()).toBeDisabled();
+    await waitFor(() => expect(screen.getByText(/same serial appears on two items/)).toBeVisible());
+    enter('Serial numbers for Handset', 'Case-124');
+    fireEvent.click(confirm());
+    await screen.findByTestId('receipt-total');
+    expect(sale()[0].body.items).toEqual([
+      { productId: 'r1', quantity: 1, serialNumbers: ['Case-123'] },
+      { productId: 'r2', quantity: 1, serialNumbers: ['Case-124'] },
+    ]);
+    expect(document.body.textContent).not.toContain('Case-12');
+    expect(JSON.stringify(sent.filter(r => r.path !== ORDER))).not.toContain('Case-12');
+    expect(JSON.stringify(queries.getMutationCache().getAll().map(m => m.state.variables))).not.toContain('Case-12');
+    expect(JSON.stringify(localStorage)).not.toContain('Case-12');
+    fireEvent.click(screen.getByRole('button', { name: /Take this sale back/ }));
+    const undo = await screen.findByRole('button', { name: 'Take the sale back' });
+    fireEvent.click(screen.getByRole('button', { name: 'Wrong item' }));
+    enter('Returned serial numbers', 'Case-123');
+    expect(undo).toBeDisabled();
+    enter('Returned serial numbers', 'Case-123\nCase-124');
+    expect(undo).toBeDisabled();
+    const returned = screen.getByRole('checkbox', { name: /All returned units/ });
+    fireEvent.click(returned);
+    expect(undo).toBeEnabled();
+    enter('Returned serial numbers', 'Case-124\nCase-123');
+    expect(undo).toBeDisabled();
+    fireEvent.click(returned);
+    fireEvent.click(undo);
+    await screen.findByTestId('undo-give-back');
+    expect(sent.find(r => r.path.endsWith('/sale-1/undo')).workplace).toBe('biz-1');
+    expect(sent.find(r => r.path.endsWith('/sale-1/undo')).body).toEqual({
+      reason: 'Wrong item', returnedSerialNumbers: ['Case-124', 'Case-123'],
+    });
+  });
+
+  it('needs all numbers, refuses offline recording and discards the inputs on cancellation', async () => {
+    await begin(['Radio', 'Radio']);
+    enter('Serial numbers for Radio', 'one');
+    expect(confirm()).toBeDisabled();
+    enter('Serial numbers for Radio', 'one\ntwo');
+    expect(confirm()).toBeEnabled();
+    act(() => window.dispatchEvent(new Event('offline')));
+    expect(confirm()).toBeDisabled();
+    await waitFor(() => expect(screen.getByText(/Connect to the internet to check serial/)).toBeVisible());
+    expect(screen.queryByText(/Order will be queued offline/)).toBeNull();
+    expect(posOutbox('biz-1', 20).queued()).toEqual([]);
+    act(() => window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(confirm()).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    expect(await screen.findByLabelText('Serial numbers for Radio')).toHaveValue('');
+    expect(sale()).toHaveLength(0);
+  });
+
+  it('never instructs a clerk to return cash from a mismatched undo response', async () => {
+    await begin(['Radio'], r => {
+      if (r.path.endsWith('/sale-1/undo')) return respond({
+        success: true, order: { id: 'sale-1', status: 'CANCELLED' },
+        already: false, giveBackGhs: '20.00', countByHand: [],
+      });
+      return counter()(r);
+    });
+    enter('Serial numbers for Radio', 'radio-x');
+    fireEvent.click(confirm());
+    await screen.findByTestId('receipt-total');
+    fireEvent.click(screen.getByRole('button', { name: /Take this sale back/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Wrong item' }));
+    enter('Returned serial numbers', 'radio-x');
+    fireEvent.click(screen.getByRole('checkbox', { name: /All returned units/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Take the sale back' }));
+    await waitFor(() => expect(screen.getByText(/Return not confirmed/)).toBeVisible());
+    expect(screen.queryByTestId('undo-give-back')).toBeNull();
+    expect(sent.filter(r => r.path.endsWith('/sale-1/undo'))).toHaveLength(1);
+  });
+
+  it('withdraws a reviewed sale if serial support is turned off during payment', async () => {
+    await begin();
+    enter('Serial numbers for Radio', 'radio-x');
+    expect(confirm()).toBeEnabled();
+    answer = counter(stock, { serialSaleReady: false });
+    await act(async () => { await queries.invalidateQueries({ queryKey: ['pos-settlement'] }); });
+    await waitFor(() => expect(screen.getByText(/Serial numbers cannot be checked/)).toBeVisible());
+    expect(confirm()).toBeDisabled();
+    expect(screen.queryByDisplayValue('radio-x')).toBeNull();
+    expect(sale()).toHaveLength(0);
+  });
+
+  it('replays only the exact same units if the server did not confirm the count', async () => {
+    let lost = true;
+    await begin(['Radio', 'Radio'], r => {
+      if (r.path === ORDER && lost) {
+        lost = false;
+        return respond({ success: true, serialUnitCount: 1, order: { id: 'x', status: 'COMPLETED',
+          businessProfileId: 'biz-1', idempotencyKey: r.body.idempotencyKey } });
+      }
+      return counter()(r);
+    });
+    enter('Serial numbers for Radio', 'radio-A\nradio-B');
+    fireEvent.click(confirm());
+    await waitFor(() => expect(toast.stop).toHaveBeenCalled());
+    expect(screen.queryByTestId('receipt-total')).toBeNull();
+    enter('Serial numbers for Radio', 'radio-C\nradio-B');
+    fireEvent.click(confirm());
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledTimes(2));
+    expect(sale()).toHaveLength(1);
+    enter('Serial numbers for Radio', 'RADIO-B\nradio-A');
+    fireEvent.click(confirm());
+    await screen.findByTestId('receipt-total');
+    expect(sale()[1].body.idempotencyKey).toBe(sale()[0].body.idempotencyKey);
+  });
+
+  it.each([
+    { serialSaleReady: false },
+    { serialRequired: undefined },
+  ])('rejects incomplete serial capability %j', async patch => {
+    await begin(['Radio'], counter([{ ...stock[0], ...patch }]));
+    expect(confirm()).toBeDisabled();
+    expect(screen.queryByLabelText('Serial numbers for Radio')).toBeNull();
+    expect(sale()).toHaveLength(0);
+  });
+});

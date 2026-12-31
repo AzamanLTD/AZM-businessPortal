@@ -53,7 +53,8 @@ import { isAzamanNumber, isCustomerQr, saleItems } from '@/lib/tillLive';
 import { safeUrl } from '@/lib/safeUrl';
 import { toast } from '@/lib/toast';
 import { UndoSaleDialog } from '@/components/shop/OrderTrouble';
-import { Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
+import { Button, Tag, Dialog, Empty, Skel, Input, Textarea } from '@/components/instrument';
+import { checkSerials, serialIntent, serialPlan } from '@/lib/tillSerials';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import ChooseOptions from '@/components/counter/ChooseOptions';
 import CustomerPhone from '@/components/counter/CustomerPhone';
@@ -203,8 +204,10 @@ export function reconcileCart(cart, catalog, { complete = true, locationId } = {
     const qty = Math.min(line.qty, most);
     if (price !== line.price) notes.push(`${what} is now ${fmt(price)} each`);
     if (qty < line.qty) notes.push(`Only ${most} ${what} left`);
-    const same = price === line.price && most === line.most && qty === line.qty && product.name === line.name;
-    next.push(same ? line : { ...line, name: product.name, price, most, qty });
+    // A later incomplete response cannot silently turn a tracked line into an ordinary sale.
+    const needsUnits = product.serialRequired === true && !line.serialRequired;
+    const same = price === line.price && most === line.most && qty === line.qty && product.name === line.name && !needsUnits;
+    next.push(same ? line : { ...line, name: product.name, price, most, qty, ...(needsUnits ? { serialRequired: true } : {}) });
   }
   const changed = next.length !== (cart || []).length || next.some((line, i) => line !== cart[i]);
   return { cart: changed ? next : cart, notes };
@@ -333,7 +336,10 @@ export function ReceiptModal({ order, bizName, onClose, onTakeBack }) {
   );
 }
 
-export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, isLoading }) {
+export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, isLoading, units = { lines: [] }, online = true }) {
+  const [drafts, setDrafts] = useState({});
+  const review = checkSerials(units, drafts);
+  const problem = !online && units.lines.length ? 'Connect to the internet to check serial numbers.' : review.problem;
   const [method, setMethod] = useState('CASH');
   const [cashInput, setCashInput] = useState('');
   // The server takes cash only: AZM is loyalty value, not money it can settle
@@ -345,9 +351,9 @@ export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, is
   ];
   // Counted in pesewas, as the server counts it: never short by a float's rounding.
   const check = cashCheck(cashInput, total);
-  const canConfirm = method === 'CASH' && check.enough && !isLoading;
+  const canConfirm = method === 'CASH' && check.enough && !isLoading && !problem;
   const quick = cashSuggestions(check.due);
-  const confirm = () => { if (canConfirm) onConfirm({ method, cashGiven: check.given / 100 }); };
+  const confirm = () => { if (canConfirm) onConfirm({ method, cashGiven: check.given / 100, ...(review.sets.length ? { sets: review.sets } : {}) }); };
   const amountField = { height: 'var(--h-xl)', fontSize: 20, fontWeight: 600 };
   const chip = (on) => ({
     display: 'inline-flex', alignItems: 'center', gap: 8, flex: 'none', height: 'var(--h-lg)', padding: '0 16px',
@@ -367,6 +373,13 @@ export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, is
               : 'Azaman works out the final total, with tax, when it records the sale.'}
           </div>
         </div>
+        {units.lines.map(({ index, name, qty, choices }) => (
+          <Textarea key={index} label={`Serial numbers for ${name}${choices ? ' · ' + choices : ''}`}
+            rows={Math.min(4, Math.max(2, qty))} disabled={isLoading} autoComplete="off" autoCapitalize="none" spellCheck={false}
+            hint={`Read ${qty === 1 ? 'the number on the unit' : 'all ' + qty + ' units'}. Enter one per line. Only staff can see these numbers.`}
+            value={drafts[index] ?? ''} onChange={e => setDrafts({ ...drafts, [index]: e.target.value })} />
+        ))}
+        {problem && <div role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{problem}</div>}
         <div role="group" aria-label="Way to pay" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {METHODS.map((opt) => {
             const Icon = opt.icon;
@@ -508,7 +521,8 @@ function Till() {
       throw err;
     }
     const order = answer?.order;
-    if (answer?.success !== true || !order?.id || order.status !== 'COMPLETED'
+    const expectedUnits = payload.items?.reduce((n, item) => n + (item.serialNumbers?.length || 0), 0) ?? 0;
+    if ((answer?.serialUnitCount ?? 0) !== expectedUnits || answer?.success !== true || !order?.id || order.status !== 'COMPLETED'
         || order.businessProfileId !== bizProfile?.id || order.idempotencyKey !== payload.idempotencyKey
         || (payload.locationId && payload.locationId !== order.locationId)) {
       throw new Error('Sale not confirmed');
@@ -524,8 +538,9 @@ function Till() {
   useEffect(() => { refreshOutbox(); }, [refreshOutbox]);
 
   // One business's catalogue: a person who switches business never sees the last one's.
-  const useTillCatalog = !!locationId || scopedStaff;
-  const catalogKey = ['pos-products', bizProfile?.id, user?.id, locationId ?? null, useTillCatalog];
+  const serialCatalog = shop && typeof terms?.serialSaleReady === 'boolean';
+  const useTillCatalog = !!locationId || scopedStaff || serialCatalog;
+  const catalogKey = ['pos-products', bizProfile?.id, user?.id, locationId ?? null, useTillCatalog, serialCatalog];
   const {
     data: catalog, isLoading: loadingProducts, isFetching: fetchingProducts, error: productsError,
     dataUpdatedAt: catalogAt, refetch: refetchProducts,
@@ -619,6 +634,7 @@ function Till() {
       ? now.map(i => keyOf(i) === key ? { ...i, qty: i.qty + 1, most } : i)
       : [...now, {
         id: product.id, key, name: product.name, price, qty: 1, most, photo: productPhoto(product),
+        ...(product.serialRequired === true ? { serialRequired: true } : {}),
         ...(selection ? { selection, choices: choiceWords(selection) } : {}),
       }];
     // Two scans can arrive before the screen is drawn again: the second counts on the first.
@@ -640,7 +656,12 @@ function Till() {
   };
   /** Off altogether, in every size it was put in. */
   const noneOf = (product) => !locked && setCart((prev) => prev.filter((i) => i.id !== product.id));
-  const clearCart = () => { live.letGo(); setCart([]); };
+  const clearCart = () => {
+    live.letGo();
+    // A deliberate clear ends this private review, including any unit numbers.
+    if (checkoutIntentRef.current?.serials) checkoutIntentRef.current = null;
+    setCart([]);
+  };
 
   // The cart kept up with the catalogue: when the server sends the items
   // again (after a sale, or a refresh), a line that can no longer be sold
@@ -673,7 +694,7 @@ function Till() {
     live.letGo();
     live.seen();
     checkoutIntentRef.current = null;
-    setCart([]); setShowPayment(false); setChoosing(null); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
+    setCart([]); setShowPayment(false); setChoosing(null); setCompletedOrder(null); setTakingBack(null); setSearchQ(''); setActiveCategory('ALL');
   }, [tillScope, canRing, isAdminView, tillClosed, blocked, productsFailed, outlet, locationId, live.letGo, live.seen]);
 
   /** A customer's code read by a scanner: their phone, not an item. */
@@ -780,14 +801,24 @@ function Till() {
   // original order). The key is bound to the cart fingerprint: it survives
   // retries, changes only when the cart changes, and is cleared on success.
   const checkoutIntentRef = useRef(null);
+  const units = shop ? serialPlan(cart, productsData, terms?.serialSaleReady) : { lines: [] };
+  // Keep the private input out of the cart, live basket, offline queue,
+  // receipt and query mutation cache. It exists for this request only.
+  const pendingUnits = useRef(null);
 
   const placeOrderMutation = useMutation({
     // This mutation itself writes the offline queue. Pausing it until the
     // network returns would leave the sale only in memory on a closed till.
     networkMode: 'always',
+    retry: false,
     // `sold` is the cart as it was when the payment was confirmed: what is
     // sent, queued and printed is that, never a cart that moved meanwhile.
-    mutationFn: async ({ method, cashGiven, azmAmount, sold: cart, estimate }) => {
+    mutationFn: async ({ method, cashGiven, azmAmount, sold: cart, estimate, scope }) => {
+      const sets = pendingUnits.current;
+      if (scope !== currentScope.current || !sets || units.problem || sets.length !== units.lines.length
+          || (sets.length && !online)) {
+        throw Object.assign(new Error('Reconnect and review the current sale.'), { statusCode: 409 });
+      }
       const { total } = estimate;
       // The intent fingerprint covers EVERY client-controlled economic input
       // the backend folds into its POS idempotency fingerprint. The exact same
@@ -807,9 +838,14 @@ function Till() {
         throw Object.assign(new Error('Check the branch before charging.'), { statusCode: 409 });
       }
       const saleBranch = locationId || phoneBranch;
-      const reusableKey = resolveIntentKey(checkoutIntentRef.current, checkout);
+      const serials = serialIntent(sets);
+      const sameUnits = (checkoutIntentRef.current?.serials ?? null) === serials;
+      const reusableKey = sameUnits && resolveIntentKey(checkoutIntentRef.current, checkout);
+      if (checkoutIntentRef.current?.uncertain && (!sameUnits || !reusableKey)) {
+        throw Object.assign(new Error('Check Orders first. Retry with the same items, cash and serial numbers, or clear the cart to start a new sale.'), { statusCode: 409 });
+      }
       if (!reusableKey) {
-        checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout), locationId: saleBranch };
+        checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout), locationId: saleBranch, serials };
       } else if (saleBranch && saleBranch !== checkoutIntentRef.current.locationId) {
         throw Object.assign(new Error('The branch changed. Check Orders before retrying at the original branch.'), { statusCode: 409 });
       }
@@ -822,6 +858,17 @@ function Till() {
         // Whoever is watching when the server records it keeps the receipt. It is no part of the sale itself.
         liveBasketId, locationId: checkoutIntentRef.current.locationId,
       };
+      if (sets.length) {
+        for (const { index, serialNumbers } of sets) payload.items[index].serialNumbers = serialNumbers;
+        try {
+          return await recordSale(payload);
+        } catch (error) {
+          if (isUnknownOutcome(error) && checkoutIntentRef.current?.key === payload.idempotencyKey) {
+            checkoutIntentRef.current.uncertain = true;
+          }
+          throw error;
+        }
+      }
       if (!online) {
         outbox.enqueue({ type: 'CREATE_ORDER', payload }, {
           items: cart.map((i) => ({ name: i.choices ? `${i.name} (${i.choices})` : i.name, qty: i.qty, price: i.price })), total, currency: 'GHS',
@@ -834,6 +881,7 @@ function Till() {
       }
       return recordSale(payload);
     },
+    onSettled: () => { pendingUnits.current = null; },
     onSuccess: (data, vars) => {
       if (vars.scope !== currentScope.current) return;
       // The intent is settled (order created or safely enqueued offline with
@@ -844,6 +892,7 @@ function Till() {
       const amounts = receiptAmounts(data?.offline ? null : data, { ...vars.estimate, cashGiven: vars.cashGiven });
       setCompletedOrder({
         id: data?.offline ? null : data?.order?.id ?? null,
+        serialUnitCount: data?.serialUnitCount,
         at: data?.order?.completedAt ?? Date.now(), reference: data?.order?.orderRef, items: vars.sold, lines: data?.offline ? null : data?.lines, amounts,
         paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false,
         receipt: data?.receipt ? { ...data.receipt, name: watcher } : null,
@@ -1149,7 +1198,8 @@ function Till() {
               {!canRing && <p className="i-small" style={{ margin: 0 }}>Taking payment needs the right to manage orders.</p>}
               {!online && (
                 <p className="i-small" style={{ margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'var(--hold)' }}>
-                  <WifiOff size={14} strokeWidth={1.75} /> Order will be queued offline
+                  <WifiOff size={14} strokeWidth={1.75} />
+                  {units.lines.length || units.problem ? 'Reconnect before charging for these items.' : 'Order will be queued offline'}
                 </p>
               )}
             </footer>
@@ -1167,22 +1217,27 @@ function Till() {
           }} />
       )}
       {showPayment && !blocked && !tillClosed && !productsFailed && (
-        <PaymentModal total={total} taxUnknown={taxEstimate == null}
+        <PaymentModal key={JSON.stringify([tillScope, units])}
+          units={units} online={online} total={total} taxUnknown={taxEstimate == null}
           onClose={() => { if (!placeOrderMutation.isPending) setShowPayment(false); }}
-          onConfirm={(payData) => placeOrderMutation.mutate({
-            ...payData, scope: tillScope, sold: cart, estimate: { subtotal, tax: taxEstimate, total },
-          })} isLoading={placeOrderMutation.isPending} />
+          onConfirm={({ sets = [], ...payData }) => {
+            if (pendingUnits.current) return;
+            pendingUnits.current = sets;
+            placeOrderMutation.mutate({
+              ...payData, scope: tillScope, sold: cart, estimate: { subtotal, tax: taxEstimate, total },
+            });
+          }} isLoading={placeOrderMutation.isPending} />
       )}
       {completedOrder && (
         <ReceiptModal
           order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)}
           onTakeBack={completedOrder.id && hasPermission('orders.refund')
-            ? () => { setTakingBack({ id: completedOrder.id, orderRef: completedOrder.reference }); setCompletedOrder(null); } : undefined}
+            ? () => { setTakingBack({ id: completedOrder.id, orderRef: completedOrder.reference, serialUnitCount: completedOrder.serialUnitCount }); setCompletedOrder(null); } : undefined}
         />
       )}
-      {takingBack && (
+      {takingBack && !blocked && !isAdminView && hasPermission('orders.refund') && (
         <UndoSaleDialog
-          sale={takingBack} onClose={() => setTakingBack(null)}
+          sale={takingBack} businessId={bizProfile?.id} onClose={() => setTakingBack(null)}
           onDone={() => { qc.invalidateQueries({ queryKey: ['orders'] }); refreshAfterSale(null); }}
         />
       )}
