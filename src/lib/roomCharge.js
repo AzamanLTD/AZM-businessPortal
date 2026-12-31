@@ -1,4 +1,4 @@
-import { readRoomBill } from './roomBillModel';
+import { matchesCashReview, readRoomBill } from './roomBillModel';
 
 const id = (s) => typeof s === 'string' && s.length > 0 && s.trim() === s;
 const amount = (s) => typeof s === 'string' && /^\d+\.\d{2}$/.test(s);
@@ -36,6 +36,28 @@ export function chargeReview(bill, stay, businessId) {
     expectedItemIds: ids,
     expectedTotalGhs: ids.length ? bill.totalGhs : null,
   };
+}
+
+// Bringing a bill closes the desk cash path. Direct payment after that
+// requires a linked guest account. A walk-in stays on the cash path.
+export async function bringRoomBill({ api, stay, businessId, allowed, review, hostId }) {
+  if (!allowed() || !hostId || !review?.expectedItemIds?.length) throw changed();
+  const current = readRoomBill(await api.get(stay.id));
+  if (!allowed() || current?.host?.id !== hostId || !chargeReview(current, stay, businessId)
+      || !matchesCashReview(review, current, stay)) throw changed();
+  const confirm = (answer, scoped) => {
+    const bill = readRoomBill(answer);
+    if (!allowed() || answer?.success !== true || bill?.status !== 'FINALIZED' || answer.data.settled !== false
+        || bill.host?.id !== hostId
+        || ((scoped || bill.businessProfileId != null) && bill.businessProfileId !== businessId)
+        || (scoped && !bill.reviewedCharges) || !matchesCashReview(review, bill, stay)) {
+      throw new Error('The final bill could not be confirmed. Check the current bill before continuing.');
+    }
+  };
+  confirm(await api.finalize(stay.id, review), false);
+  const receipt = await api.get(stay.id);
+  confirm(receipt, true);
+  return receipt;
 }
 
 // One attempt belongs to this open dialog only. If delivery was uncertain

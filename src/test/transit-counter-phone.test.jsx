@@ -158,7 +158,7 @@ describe('the Ride counter on a phone', () => {
     await screen.findByRole('button', { name: /Seat 1A: free/ });
     expect(screen.getByRole('img', { name: 'Driver' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Seat 1B: sold' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Seat 2B: held by someone paying' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Seat 2B: held temporarily' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Seat 2D: blocked' })).toBeDisabled();
     expect(screen.queryByTitle(/Seat 1C/)).toBeNull();
     expect(screen.getByRole('button', { name: /Seat 1D: free/ }).style.gridColumn).toMatch(/^4/);

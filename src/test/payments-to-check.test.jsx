@@ -249,6 +249,9 @@ describe('from a bill to its payment', () => {
     show(<><PaymentLine kind="INVOICE" id={payment.id} /><PaymentLine kind="INVOICE" id="none" /></>);
     const link = await screen.findByRole('link', { name: 'Check this payment' });
     expect(link.getAttribute('href')).toBe(`/payments/invoice/${payment.id}`);
+    const line = screen.getByTestId(`payment-line-${payment.id}`);
+    expect(line.textContent).toMatch(/Reported amount/);
+    expect(line.textContent).not.toMatch(/paid to you/i);
     expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
@@ -256,6 +259,7 @@ describe('from a bill to its payment', () => {
     const share = row('TABLE_SHARE');
     show(<TablePayments tab={{ id: 'tab-1', sharedBill: { shares: [{ id: share.id }, { id: 's2' }, { id: 's3' }] } }} />);
     expect(await screen.findByRole('link', { name: /^Open the payment of / })).toBeTruthy();
+    expect(screen.getByTestId(`payment-line-${share.id}`).textContent).not.toMatch(/paid to you/i);
     expect(asked).toHaveLength(1);
     expect(asked[0].path).toContain('kind=TABLE_SHARE&ids=');
   });

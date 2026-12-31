@@ -26,7 +26,7 @@ function Line({ payment, who, style }) {
   return (
     <div className="pay-line" style={style} data-testid={`payment-line-${payment.id}`}>
       <Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>
-      <span className="pay-line__text">{who ? `${who}, paid` : 'Paid'} to you directly: <strong className="i-num">{cedis(sumOf(payment))}</strong>{latest && `, proof sent ${moment(latest.sentAt)}`}</span>
+      <span className="pay-line__text">{who && `${who} · `}{payment.state === 'WAITING' || payment.state === 'PROBLEM' ? 'Reported amount' : 'Amount'} <strong className="i-num">{cedis(sumOf(payment))}</strong>{latest && `, proof sent ${moment(latest.sentAt)}`}</span>
       <Link className="pay-chip" to={paymentPath(payment.kind, payment.id)} aria-label={who ? `Open the payment of ${who}` : undefined}>{payment.state === 'WAITING' ? 'Check this payment' : 'Open the payment'}</Link>
     </div>
   );

@@ -296,7 +296,7 @@ export default function TransitCounter() {
     );
   }
 
-  const seatWord = (cell, on) => (on ? 'chosen' : isPickable(cell) ? `free, ${ghs(cell.fareGhs)}` : cell.status === 'OCCUPIED' ? 'sold' : cell.status === 'HELD' ? 'held by someone paying' : 'blocked');
+  const seatWord = (cell, on) => (on ? 'chosen' : isPickable(cell) ? `free, ${ghs(cell.fareGhs)}` : cell.status === 'OCCUPIED' ? 'sold' : cell.status === 'HELD' ? 'held temporarily' : 'blocked');
   const staleMark = (style) => (
     <OutOfDate retryRef={retrySale} query={[tripsQ, seatsQ]} subject={isHeld(seatsQ) ? (isHeld(tripsQ) ? 'Departures and seats' : 'The seat map') : 'Departures'} style={style}>
       {trip && (isHeld(seatsQ) ? 'Selling waits until the seats are read again.' : 'Refresh departures before taking cash.')}
