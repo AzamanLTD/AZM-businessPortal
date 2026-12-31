@@ -248,6 +248,8 @@ describe('local Flutter storefront window', () => {
 
   for (const category of ['RETAIL', 'FOOD_BEVERAGE']) {
     it.each([
+      ['section option', d => { d.sections.futureSetting = true; }],
+      ['null section option', d => { d.sections.futureSetting = null; }],
       ['card', d => { d.sections.forms.card = { style: 'future' }; }],
       ['calories', d => { d.sections.calories = []; }],
       ['forms', d => { d.sections.forms = []; }],
@@ -270,6 +272,19 @@ describe('local Flutter storefront window', () => {
       expect(screen.getByText('Retry app preview')).toBeVisible();
     });
   }
+
+  it.each(['RETAIL', 'FOOD_BEVERAGE'])('keeps the %s base section draft and its optional display fields', category => {
+    const source = { ...draft(), category };
+    source.sections = {
+      version: 1, flow: 'rail', price: 'below', paper: null, accent: null,
+      blocks: ['banner', 'categories', 'products'].map(kind => ({ kind, id: kind })),
+    };
+    const base = studioDraft(source).experience.sections;
+    expect(base).toEqual(source.sections);
+    const options = { iconFill: '#fffabc', calories: false, frame: 'square', forms: { corners: 'soft' }, categoryArt: [] };
+    source.sections = { ...base, ...options, futureSetting: undefined };
+    expect(studioDraft(source).experience.sections).toStrictEqual({ ...base, ...options });
+  });
 
   it('retains explicit false and zero values without passing through private objects', () => {
     const source = draft();

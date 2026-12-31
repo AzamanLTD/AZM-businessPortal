@@ -122,7 +122,7 @@ function Queue({ businessId, userId }) {
     ...SEND_NOW, retry: false,
     mutationFn: ({ row, from }) => {
       if (!canAcknowledge(row, from)) throw refreshInProgress;
-      return api.acknowledge(row);
+      return api.acknowledge(row, () => current(from));
     },
     onSuccess: (receipt, { from }) => {
       if (!current(from)) return;

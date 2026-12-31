@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import StayEvents from '@/components/growth/StayEvents';
 import { eventsFor } from '@/lib/stayEvents';
@@ -151,6 +151,39 @@ describe('Managing Stay listings from the portal', () => {
     await expect(eventsFor('inn').change(future, null)).rejects.toThrow();
   });
 
+  it('identifies simultaneous events by room through the camera, manual scanner and confirmed entry', async () => {
+    const snapshot = report({ eventLocation: 'Garden terrace' });
+    snapshot.events.push({ ...event, id: 25, admitted: 0, eventLocation: 'Main hall' });
+    request.mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({ ...entry, storyId: '25' })
+      .mockResolvedValue({ ...snapshot, events: snapshot.events.map(row => ({ ...row, admitted: 1 })) });
+    mount();
+    click('Check-in & attendance');
+    expect(await screen.findByText('Garden terrace')).toBeVisible();
+    expect(screen.getByText('Main hall')).toBeVisible();
+    click('Check in guest for Jazz · Main hall');
+    const scanner = within(screen.getByRole('form', { name: 'Entry for Jazz · Main hall' }));
+    click('Scan guest QR');
+    expect(scanner.getByText('Jazz · Main hall')).toBeVisible();
+    click('Close the camera');
+    fireEvent.change(scanner.getByLabelText('Guest pass from scanner'), { target: { value: pass } });
+    click('Confirm entry');
+    expect(await screen.findByText(/Guest checked in for Jazz · Main hall at/)).toBeVisible();
+    expect(request.mock.calls[1][0]).toBe('/api/stories/25/admit');
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ businessProfileId: 'inn', pass, expectedStartsAt: event.eventStartsAt });
+  });
+
+  it('shows a room for archived attendance and still reads older records without one', async () => {
+    const snapshot = report({ eventLocation: 'Garden terrace', eventEndsAt: iso(-0.5) });
+    snapshot.events.push({ ...event, id: 25, admitted: 0, eventEndsAt: iso(-0.5), caption: 'Old show' });
+    request.mockResolvedValue(snapshot);
+    mount();
+    click('Check-in & attendance');
+    expect(await screen.findByText('Garden terrace')).toBeVisible();
+    expect(screen.getByText('Old show')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Check in guest/ })).toBeNull();
+  });
+
   it('accepts one pass, waits for a matching admission and reads the confirmed counts again', async () => {
     let reply;
     request.mockResolvedValueOnce(report()).mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }))
@@ -253,7 +286,7 @@ describe('Managing Stay listings from the portal', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Could not verify/);
   });
 
-  it.each([{ attending: null }, { admitted: 3 }, { admitted: -1 }, { businessProfileId: 'other' }, { eventEndsAt: null }])(
+  it.each([{ eventLocation: {} }, { eventLocation: 'Hall\nB' }, { eventLocation: 'x'.repeat(121) }, { attending: null }, { admitted: 3 }, { admitted: -1 }, { businessProfileId: 'other' }, { eventEndsAt: null }])(
     'rejects invalid or foreign reports %o', async fields => {
       request.mockResolvedValue(report(fields));
       await expect(eventsFor('inn').list('attendance')).rejects.toThrow();

@@ -9,7 +9,8 @@ import CameraScan from '@/components/CameraScan';
 const actions = { display: 'flex', gap: 8, flexWrap: 'wrap' };
 const hit = { minHeight: 48 };
 const titleOf = row => row.caption?.replace(/(^|\s)#event(?=\s|$)/gi, ' ').trim() || 'Event';
-const eventKey = row => [row.id, row.eventStartsAt, row.eventEndsAt].join('/');
+const doorLabel = row => row.eventLocation ? titleOf(row) + ' · ' + row.eventLocation : titleOf(row);
+const eventKey = row => JSON.stringify([row.id, row.eventStartsAt, row.eventEndsAt, row.eventLocation]);
 
 // Use the report's clock. Include the round trip, and account for sleep
 // on browsers whose monotonic clock pauses while the device is suspended.
@@ -105,7 +106,7 @@ function EventList({ mode, businessId, userId }) {
     try {
       if (report) {
         const at = await api.admit(row, value);
-        setNotice('Guest checked in for ' + titleOf(row) + ' at ' + inGhana(at) + ' Ghana time.');
+        setNotice('Guest checked in for ' + doorLabel(row) + ' at ' + inGhana(at) + ' Ghana time.');
       } else {
         await api.change(row, value);
         setNotice('Schedule updated for ' + titleOf(row) + '.');
@@ -133,7 +134,7 @@ function EventList({ mode, businessId, userId }) {
         const result = await query.refetch();
         if (result.isSuccess) setBlocked(false);
       }}>Refresh events</Button>
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p role="status" style={{ overflowWrap: 'anywhere' }}>{notice}</p>}
     {query.isError || blocked ? <p role="alert">Could not verify events for this venue.</p>
       : !snapshot ? <p>Checking events…</p> : <>
         {report && <p className="i-small">Attendance as of {inGhana(snapshot.asOf)} Ghana time. Includes up to 50 archived events.</p>}
@@ -150,7 +151,9 @@ function EventList({ mode, businessId, userId }) {
               : row.eventCapacity === null ? ' · No limit' : ' · ' + (row.eventCapacity - row.attending) + ' spaces left'}</div>
             {open && (selected === id
               ? <Editor {...{ row, report, disabled }} close={() => setSelected(null)} save={value => submit(row, value)} />
-              : <Button style={hit} disabled={disabled} onClick={() => { setSelected(id); setNotice(''); }}>
+              : <Button style={hit} disabled={disabled}
+                aria-label={report && row.eventLocation ? 'Check in guest for ' + doorLabel(row) : undefined}
+                onClick={() => { setSelected(id); setNotice(''); }}>
                 {report ? 'Check in guest' : 'Reschedule'}
               </Button>)}
           </article>;
@@ -186,9 +189,10 @@ function Editor({ row, report, disabled, close, save }) {
     if (eventStartsAt === row.eventStartsAt && eventEndsAt === row.eventEndsAt) return setProblem('Choose a different time.');
     save({ eventStartsAt, eventEndsAt });
   }
-  return <form onSubmit={submit} autoComplete="off" style={{ display: 'grid', gap: 8 }}>
+  return <form onSubmit={submit} autoComplete="off" aria-label={report ? 'Entry for ' + doorLabel(row) : undefined}
+    style={{ display: 'grid', gap: 8 }}>
     {report ? <>
-      <p className="i-small">Check this event with the guest before admitting them. Entry uses their one-time RSVP pass.</p>
+      <p className="i-small">Confirm <strong>{doorLabel(row)}</strong> with the guest before scanning their one-time RSVP pass.</p>
       {camera ? <CameraScan onRead={scan} onClose={() => setCamera(false)} /> : <>
         <Button type="button" style={hit} onClick={() => { setPass(''); setCamera(true); }}>Scan guest QR</Button>
         <Input type="password" autoComplete="off" label="Guest pass from scanner" value={pass}
