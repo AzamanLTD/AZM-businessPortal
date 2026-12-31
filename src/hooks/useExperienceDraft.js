@@ -16,7 +16,8 @@ import { isDraftConflict } from '@/hooks/useStorefront';
 import { experienceToSend, sameExperience as same } from '@/lib/storefrontPresentation';
 import { stylingKept } from '@/lib/storefrontStyling';
 import { componentsKept, cornerProblem } from '@/lib/storefrontComponents';
-import { validPlacement, validWelcome, welcomeKept } from '@/lib/storefrontWelcome';
+import { WELCOME_DEFAULTS, validPlacement, validWelcome, welcomeKept } from '@/lib/storefrontWelcome';
+import { supportsWelcome } from '@/components/storefront/WelcomeServices';
 import { toast } from '@/lib/toast';
 
 const SAVED = 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.';
@@ -30,8 +31,16 @@ const layoutKept = (sent, saved) => !sent.presentation || same({ presentation: s
 const STYLING_REFUSED = 'Your other settings were saved, but Azaman did not keep your detail styling. It is still on this page and is not saved.';
 const COMPONENTS_REFUSED = 'Your other settings were saved, but Azaman did not keep your storefront components. They are still on this page and are not saved.';
 
+// Missing and previously disabled welcomes use the same style as a new business.
+// Normalize reads only. A successful write must still confirm the exact style.
+function withWelcome(answer) {
+  const blueprint = answer?.blueprint;
+  if (!blueprint || blueprint.welcome != null || !supportsWelcome(answer.category?.trim().toUpperCase())) return answer;
+  return { ...answer, blueprint: { ...blueprint, welcome: WELCOME_DEFAULTS } };
+}
+
 /** `answer` is what GET /me/experience last returned, cached under `queryKey`. */
-export function useExperienceDraft({ api, queryKey, answer }) {
+export function useExperienceDraft({ api, queryKey, answer: response }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState(null);
   // The settings as the server last confirmed them: { blueprint, draftUpdatedAt }.
@@ -56,6 +65,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
 
   // A read arrived (the first one, or a later refresh).
   useEffect(() => {
+    const answer = withWelcome(response);
     if (!answer?.blueprint || saving.current) return;
     if (!base || same(draft, base.blueprint) || same(draft, answer.blueprint)) {
       setBase(answer);
@@ -67,7 +77,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
     } else {
       setConflict(answer);
     }
-  }, [answer]);
+  }, [response]);
 
   const remember = ({ blueprint, draftUpdatedAt }) => queryClient.setQueryData(queryKey,
     (current) => (current ? { ...current, blueprint, draftUpdatedAt } : current));
@@ -89,7 +99,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
           if (!isDraftConflict(err)) throw err;
           let newer;
           try {
-            newer = await api.getExperience();
+            newer = withWelcome(await api.getExperience());
           } catch (readError) {
             throw new Error(`The storefront was changed elsewhere, so nothing was saved, and its newer version could not be loaded (${readError?.message || 'unknown error'}). Your changes are still here: save again.`);
           }
@@ -146,15 +156,13 @@ export function useExperienceDraft({ api, queryKey, answer }) {
   const send = (from) => {
     if (cornerWarning) return;
     if (!validPlacement(draft.welcomePlacement) || (draft.welcome != null && !validWelcome(draft.welcome, draft.schemaVersion))) {
-      setRefused('This version of the business welcome is unsupported. Turn it off or reload Experience Studio before saving.');
+      setRefused('This version of the business welcome is unsupported. Reload Experience Studio before saving.');
       return;
     }
     saving.current = true;
     setMessage('');
     setRefused('');
     const blueprint = experienceToSend(draft, from.blueprint);
-    // Choosing “Save mine over it” explicitly resolves a newly enabled welcome as off.
-    if (from === conflict && blueprint.welcome === undefined && from.blueprint.welcome) blueprint.welcome = null;
     if (from === conflict && blueprint.welcome && blueprint.welcomePlacement === undefined && from.blueprint.welcomePlacement === 'left') {
       blueprint.welcomePlacement = 'center';
     }
@@ -171,7 +179,6 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       const leaf = parts.pop();
       for (const part of parts) target = target[part];
       target[leaf] = value;
-      if (path === 'welcome' && value === null) delete next.welcomePlacement;
       return next;
     });
     setMessage('');

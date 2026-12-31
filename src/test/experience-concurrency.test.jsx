@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '@/lib/AuthContext';
+import { WELCOME_DEFAULTS } from '@/lib/storefrontWelcome';
 import { toast } from '@/lib/toast';
 import ExperienceStudio from '@/pages/ExperienceStudio';
 
@@ -24,9 +25,9 @@ const EXPERIENCE = '/api/storefront/me/experience';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-function setup() {
+function setup(blueprint = ORIGINAL) {
   const server = {
-    blueprint: ORIGINAL,
+    blueprint,
     version: 0,
     puts: [],
     reads: 0,
@@ -80,10 +81,12 @@ const saved = () => screen.findByText(/Saved as a storefront draft/);
 const conflict = () => screen.findByTestId('experience-conflict');
 
 describe('saving', () => {
-  it('retains a dropped logo placement, saves it separately from the original welcome, and clears both together', async () => {
+  it('retains a dropped logo placement and recentres the logo without disabling the welcome', async () => {
     const { server } = setup();
     await loaded();
-    fireEvent.click(screen.getByLabelText('Show welcome'));
+    expect(screen.queryByLabelText('Show welcome')).toBeNull();
+    expect(screen.getByLabelText('Entrance')).toHaveValue('signature');
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
     const placement = screen.getByLabelText('Logo placement');
     expect(placement).toHaveValue('center');
     fireEvent.change(placement, { target: { value: 'left' } });
@@ -100,18 +103,18 @@ describe('saving', () => {
     await saved();
     expect(server.blueprint.welcomePlacement).toBe('left');
     expect(server.blueprint.welcome).toEqual({ version: 1, template: 'signature', palette: 'brand', motion: 'settle' });
-    fireEvent.click(screen.getByLabelText('Show welcome'));
+    fireEvent.change(placement, { target: { value: 'center' } });
     save();
     await saved();
-    expect(server.blueprint.welcome).toBeNull();
-    expect(server.blueprint).not.toHaveProperty('welcomePlacement');
+    expect(server.blueprint.welcome).toEqual(WELCOME_DEFAULTS);
+    expect(server.blueprint.welcomePlacement).toBe('center');
   });
-  it('keeps welcome settings without a layout, leaves preview controls local and explicitly clears the welcome', async () => {
-    const { server } = setup();
+  it('restores a legacy null welcome without a layout, keeps preview controls local and retries a lost save', async () => {
+    const { server } = setup({ ...ORIGINAL, welcome: null });
     await loaded();
-    const toggle = screen.getByLabelText('Show welcome');
-    expect(toggle).not.toBeChecked();
-    fireEvent.click(toggle);
+    expect(screen.getByLabelText('Entrance')).toHaveValue('signature');
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.queryByLabelText('Show welcome')).toBeNull();
     fireEvent.change(screen.getByLabelText('Entrance'), { target: { value: 'curtain' } });
     fireEvent.change(screen.getByLabelText('Colors'), { target: { value: 'logo' } });
     fireEvent.change(screen.getByLabelText('Logo motion'), { target: { value: 'reveal' } });
@@ -121,25 +124,33 @@ describe('saving', () => {
     save();
     await saved();
     expect(server.blueprint).toEqual({ ...ORIGINAL, welcome: { version: 1, template: 'curtain', palette: 'logo', motion: 'reveal' } });
-    fireEvent.click(toggle);
-    server.afterPut = () => {
-      delete server.blueprint.welcome;
-      return new Response(JSON.stringify({ message: 'Lost clear' }), { status: 502 });
-    };
+    fireEvent.change(screen.getByLabelText('Entrance'), { target: { value: 'signature' } });
+    server.afterPut = () => new Response(JSON.stringify({ message: 'Lost save' }), { status: 502 });
     save();
-    await screen.findByText('Lost clear');
+    await screen.findByText('Lost save');
     server.afterPut = null;
     save();
     await saved();
-    expect(server.puts.at(-1).blueprint.welcome).toBeNull();
+    expect(server.puts.at(-1).blueprint.welcome).toEqual({ version: 1, template: 'signature', palette: 'logo', motion: 'reveal' });
     expect(server.version).toBe(2);
-    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText('Show welcome')).toBeNull();
+  });
+
+  it('keeps an unknown version visible as unsupported without overwriting the style', async () => {
+    const { server } = setup({ ...ORIGINAL, welcome: { ...WELCOME_DEFAULTS, version: 2 } });
+    await loaded();
+    expect(screen.getByText(/This welcome style is unsupported/)).toBeVisible();
+    expect(screen.queryByLabelText('Show welcome')).toBeNull();
+    fireEvent.click(tempo('Quick'));
+    save();
+    await screen.findByText(/This version of the business welcome is unsupported/);
+    expect(server.puts).toHaveLength(0);
   });
 
   it('retains an unconfirmed welcome on screen and retries against the server’s returned version', async () => {
     const { server } = setup();
     await loaded();
-    fireEvent.click(screen.getByLabelText('Show welcome'));
+    fireEvent.change(screen.getByLabelText('Entrance'), { target: { value: 'curtain' } });
     server.afterPut = () => {
       delete server.blueprint.welcome;
       return new Response(JSON.stringify({ success: true, data: server.blueprint, draftUpdatedAt: server.stamp() }));
@@ -147,14 +158,14 @@ describe('saving', () => {
     save();
     await screen.findByText(/did not keep your business welcome/);
     expect(screen.queryByText(/Saved as a storefront draft/)).toBeNull();
-    expect(screen.getByLabelText('Show welcome')).toBeChecked();
+    expect(screen.getByLabelText('Entrance')).toHaveValue('curtain');
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
     const latest = server.stamp();
     server.afterPut = null;
     save();
     await saved();
     expect(server.puts.at(-1).expectedUpdatedAt).toBe(latest);
-    expect(server.blueprint.welcome.template).toBe('signature');
+    expect(server.blueprint.welcome.template).toBe('curtain');
   });
 
   it('shows a newer welcome in the conflict before the merchant replaces it', async () => {
@@ -165,10 +176,10 @@ describe('saving', () => {
     save();
     const notice = await conflict();
     expect(notice).toHaveTextContent('Welcome entrance: Curtain in the newer version');
-    expect(server.puts[0].blueprint).not.toHaveProperty('welcome');
+    expect(server.puts[0].blueprint.welcome).toEqual(WELCOME_DEFAULTS);
     fireEvent.click(within(notice).getByText('Save mine over it'));
     await saved();
-    expect(server.blueprint.welcome).toBeNull();
+    expect(server.blueprint.welcome).toEqual(WELCOME_DEFAULTS);
   });
 
   it('names the loaded version, then the version its own save made', async () => {

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import LayoutPreview from '@/components/storefront/layouts/LayoutPreview';
 import ExperienceStudio from '@/pages/ExperienceStudio';
+import { WELCOME_DEFAULTS } from '@/lib/storefrontWelcome';
 import { AuthContext } from '@/lib/AuthContext';
 import {
   EARLIER_LAYOUTS, LAYOUTS, arrange, experienceToSend, headingText, isPumpLayout, layoutItems, newPresentation, picksItems,
@@ -320,13 +321,13 @@ describe('choosing one in Experience Studio', () => {
     await waitFor(() => expect(server.blueprint).not.toHaveProperty('presentation'));
   });
 
-  it('leaves other settings and an unchosen layout as they were', async () => {
+  it('supplies the default welcome and leaves the other settings and unchosen layout intact', async () => {
     const server = studio();
     await radio(/^Drop/);
     fireEvent.click(screen.getByRole('button', { name: 'Quick' }));
     save();
     await waitFor(() => expect(server.puts).toHaveLength(1));
-    expect(server.puts[0]).toEqual({ ...BLUEPRINT, motion: { ...BLUEPRINT.motion, tempo: 'QUICK' } });
+    expect(server.puts[0]).toEqual({ ...BLUEPRINT, welcome: WELCOME_DEFAULTS, motion: { ...BLUEPRINT.motion, tempo: 'QUICK' } });
   });
 
   it('offers no item order to a hotel', async () => {
