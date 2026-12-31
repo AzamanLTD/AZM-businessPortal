@@ -594,7 +594,10 @@ export function hotelStandIn(q, who) {
     const withEmployee = (t) => {
       const e = t.employeeId ? employeeById(t.employeeId) : null;
       const { user, ...scalars } = e || {};
-      return { ...t, room: roomById(t.roomId), employee: e ? { ...scalars, user: { username: user.username } } : null };
+      const reviewed = !q.has('legacyChecklist') && t.status === 'IN_PROGRESS' && t.checklistItems?.length &&
+        t.checklistItems.every(item => item.task?.trim() && typeof item.done === 'boolean');
+      return { ...t, ...(reviewed && { checklistVersion: t.updatedAt }),
+        room: roomById(t.roomId), employee: e ? { ...scalars, user: { username: user.username } } : null };
     };
     // [status, ordered by, direction, rows taken, with employee] as getHousekeepingBoard queries them
     const bucket = (status, key, dir, take, withEmp) => tasks.filter((t) => t.status === status)
@@ -845,8 +848,19 @@ export function hotelStandIn(q, who) {
       const t = taskById(m[1]);
       if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
       const notes = String(body.notes ?? '').trim();
-      if (t.status !== 'COMPLETED' || notes || body.photoProofUrl) {
+      if (t.status !== 'COMPLETED' || notes || body.photoProofUrl || body.checklistReview) {
         if (t.userId !== who.user.id || t.status !== 'IN_PROGRESS') return taskRefused(409, 'NOT_YOUR_TASK', 'Only a task you have started can be finished here.');
+        if (body.checklistReview !== undefined) {
+          const { version, roomId, items } = body.checklistReview;
+          if (!Array.isArray(items) || !items.length || !items.every(row => row.done === true && row.task?.trim())) {
+            return taskRefused(400, 'INVALID_CHECKLIST_REVIEW', 'Check every item before finishing.');
+          }
+          if (version !== t.updatedAt || roomId !== t.roomId || items.length !== t.checklistItems.length ||
+              t.checklistItems.some((item, i) => item.task.trim() !== items[i].task.trim())) {
+            return taskRefused(409, 'HOUSEKEEPING_CHANGED', 'The task changed. Refresh your rooms and review it again.');
+          }
+          t.checklistItems = t.checklistItems.map(item => ({ ...item, done: true }));
+        }
         Object.assign(t, {
           status: 'COMPLETED', completedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
           ...(body.photoProofUrl ? { afterPhotoUrl: body.photoProofUrl } : {}), ...(notes ? { description: [t.description, notes].filter(Boolean).join(' · ') } : {}),

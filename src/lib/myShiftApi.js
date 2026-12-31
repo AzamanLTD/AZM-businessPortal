@@ -7,6 +7,7 @@
 // back is checked to be this person's at this workplace.
 //
 //   GET  /api/business-os/employees/me         { success, employee } the ACTIVE employment there, or null
+//   GET  /api/business-os/employees/work/brief?shiftId=…   { success, businessProfileId, shiftId, metrics, checked, items }
 //   GET  /api/business-os/employees/my-shifts  { success, shifts } every shift, earliest start first
 //   POST /api/business-os/employees/shifts/:id/clock-in   { success, shift }; CLOCKED_IN, or LATE after the start time
 //   POST /api/business-os/employees/shifts/:id/clock-out  { success, shift: { shift, workedHours, accruedThisShift } }
@@ -67,6 +68,40 @@ export function shiftView(shifts, now) {
   return { open, startable, next, ended };
 }
 
+// The checks name personal duties. A future shift or a shared station queue
+// is context only. Do not turn a partial answer into an empty handover list.
+const context = new Set(['Later today', 'Waiting at station', 'You acknowledged']);
+const assignments = new Set(['Cover requests', 'Open tabs', 'Kitchen tickets', 'Stock counts', 'Room tasks', 'Active trips']);
+export function readShiftBrief(answer, who, shiftId) {
+  if (answer?.success !== true || !same(answer.businessProfileId, who.businessId)
+    || answer.shiftId !== shiftId || !Array.isArray(answer.metrics)
+    || !Array.isArray(answer.checked) || !Array.isArray(answer.items)) throw unreadable();
+  const labels = new Set();
+  const checked = new Set();
+  const items = new Set();
+  for (const row of answer.metrics) {
+    const { label, value } = row || {};
+    if ((!assignments.has(label) && !context.has(label)) || labels.has(label)
+      || !Number.isSafeInteger(value) || value < 0) throw unreadable();
+    labels.add(label);
+    if (assignments.has(label)) {
+      const duty = label === 'Cover requests' ? 'Pending cover requests' : label;
+      checked.add(duty);
+      if (value > 0) items.add(duty + ': ' + value);
+    }
+  }
+  if (!labels.has('Later today') || !labels.has('Cover requests')
+    || labels.has('Waiting at station') !== labels.has('You acknowledged')
+    || checked.size !== answer.checked.length || items.size !== answer.items.length
+    || !answer.checked.every(label => checked.delete(label))
+    || !answer.items.every(item => items.delete(item?.text))) throw unreadable();
+  return {
+    metrics: answer.metrics.map(({ label, value }) => ({ label, value })),
+    needsReview: answer.items.length > 0,
+    station: labels.has('Waiting at station'),
+  };
+}
+
 const headers = (businessId) => ({ 'x-azaman-business': businessId });
 const post = (kind, who, shiftId) => request(
   `/api/business-os/employees/shifts/${encodeURIComponent(shiftId)}/${kind === 'end' ? 'clock-out' : 'clock-in'}`,
@@ -87,6 +122,11 @@ export const myShiftApi = {
     const answer = await request('/api/business-os/employees/my-shifts', { headers: headers(who.businessId) });
     if (answer?.success !== true || !Array.isArray(answer.shifts)) throw unreadable();
     return answer.shifts.map((row) => readShift(row, who));
+  },
+  brief: async (who, shiftId, signal) => {
+    const answer = await request('/api/business-os/employees/work/brief?shiftId=' + encodeURIComponent(shiftId),
+      { headers: headers(who.businessId), signal });
+    return readShiftBrief(answer, who, shiftId);
   },
   start: (who, shiftId) => post('start', who, shiftId),
   end: (who, shiftId) => post('end', who, shiftId),

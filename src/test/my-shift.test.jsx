@@ -51,6 +51,9 @@ beforeEach(() => {
     const path = String(input).replace(/^https?:\/\/[^/]+/, '').split('?')[0];
     calls.push({ method: init.method || 'GET', path, business: new Headers(init.headers).get('x-azaman-business') });
     if (path.endsWith('/employees/me')) return answers.me ? answers.me() : json(200, { success: true, employee: job });
+    if (path.endsWith('/employees/work/brief') && answers.brief) {
+      return answers.brief(new URL(String(input), 'https://example.test').searchParams.get('shiftId'));
+    }
     if (path.endsWith('/employees/my-shifts')) return answers.list ? answers.list() : json(200, { success: true, shifts });
     const act = /\/employees\/shifts\/([^/]+)\/(clock-in|clock-out)$/.exec(path);
     if (act) {
@@ -275,6 +278,100 @@ describe('left, hidden, offline and moved', () => {
     const view = render(tree());
     return { client, show: (over) => view.rerender(tree(over)) };
   }
+  const snapshot = (patch = {}) => ({
+    success: true, businessProfileId: 'biz-1', shiftId: 's1',
+    metrics: [
+      { label: 'Later today', value: 1 }, { label: 'Cover requests', value: 0 },
+      { label: 'Open tabs', value: 2 }, { label: 'Kitchen tickets', value: 7 },
+    ],
+    checked: ['Pending cover requests', 'Open tabs', 'Kitchen tickets'],
+    items: [{ text: 'Open tabs: 2' }, { text: 'Kitchen tickets: 7' }], ...patch,
+  });
+
+  it('shows both personal queues, then reads again before the final clock-out decision', async () => {
+    shifts = [onShift({ id: 's & 1' })];
+    const read = vi.fn(id => json(200, snapshot({ shiftId: id })));
+    answers.brief = read;
+    desk();
+    const counts = await screen.findByRole('group', { name: 'Shift summary' });
+    expect(read).toHaveBeenCalledWith('s & 1');
+    expect(sent('/work/brief')[0].business).toBe('biz-1');
+    expect(counts).toHaveTextContent('Open tabs2Kitchen tickets7');
+    expect(counts).toHaveTextContent('Ending your shift does not transfer work.');
+    answers.brief = () => json(503, { success: false });
+    fireEvent.click(await button('End shift'));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText(/Shift summary unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText('Open tabs')).toBeNull();
+    expect(dialog.getByRole('button', { name: 'End shift now' })).toBeEnabled();
+    expect(sent('/clock-out')).toHaveLength(0);
+    answers.brief = read;
+    fireEvent.click(dialog.getByRole('button', { name: 'Retry summary' }));
+    expect(await dialog.findByText('Kitchen tickets')).toBeInTheDocument();
+  });
+
+  it.each(['Stock counts', 'Active trips'])('shows the confirmed %s for this shift', async label => {
+    shifts = [onShift()];
+    answers.brief = () => json(200, snapshot({
+      metrics: [
+        { label: 'Later today', value: 0 }, { label: 'Cover requests', value: 1 }, { label, value: 9 },
+      ],
+      checked: ['Pending cover requests', label], items: [{ text: 'Pending cover requests: 1' }, { text: label + ': 9' }],
+    }));
+    desk();
+    const counts = await screen.findByRole('group', { name: 'Shift summary' });
+    expect(counts).toHaveTextContent('Cover requests1' + label + '9');
+    expect(counts).toHaveTextContent('Check cover with your team.');
+  });
+
+  it('keeps the two station counts separate from personal duties and never describes a sale', async () => {
+    shifts = [onShift()];
+    answers.brief = () => json(200, snapshot({
+      metrics: [
+        { label: 'Later today', value: 0 }, { label: 'Cover requests', value: 0 },
+        { label: 'Waiting at station', value: 8 }, { label: 'You acknowledged', value: 4 },
+      ],
+      checked: ['Pending cover requests'], items: [],
+    }));
+    desk();
+    const counts = await screen.findByRole('group', { name: 'Shift summary' });
+    expect(counts).toHaveTextContent('Waiting at station8You acknowledged4');
+    expect(counts).toHaveTextContent('The waiting queue is shared.');
+    expect(counts).not.toHaveTextContent('Check cover with your team.');
+  });
+
+  it.each([
+    { businessProfileId: 'another' }, { shiftId: 's2' }, { success: false },
+    { metrics: [] }, { checked: [] }, { items: [] },
+    { metrics: [{ label: 'Later today', value: -1 }, { label: 'Cover requests', value: 0 }] },
+  ])('does not show incomplete or foreign counts %j', async patch => {
+    shifts = [onShift()];
+    answers.brief = () => json(200, snapshot(patch));
+    desk();
+    expect(await screen.findByText(/Shift summary unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText('Open tabs')).toBeNull();
+    expect(screen.getByRole('button', { name: 'End shift' })).toBeEnabled();
+  });
+
+  it('retires a late brief when the workplace changes, even on matching shift IDs', async () => {
+    shifts = [onShift()];
+    const late = held('brief', () => snapshot());
+    const { show } = desk();
+    await waitFor(() => expect(late.release).toBeTruthy());
+    job.businessProfileId = 'biz-2';
+    shifts = [onShift({ businessProfileId: 'biz-2' })];
+    answers.brief = () => json(200, snapshot({ businessProfileId: 'biz-2',
+      metrics: [{ label: 'Later today', value: 1 }, { label: 'Cover requests', value: 0 }, { label: 'Room tasks', value: 3 }],
+      checked: ['Pending cover requests', 'Room tasks'], items: [{ text: 'Room tasks: 3' }],
+    }));
+    show({ biz: 'biz-2' });
+    expect(await screen.findByText('Room tasks')).toBeInTheDocument();
+    await act(async () => late.release());
+    expect(screen.queryByText('Kitchen tickets')).toBeNull();
+    expect(screen.getByText('Room tasks')).toBeInTheDocument();
+    expect(sent('/work/brief').map(c => c.business)).toEqual(['biz-1', 'biz-2']);
+  });
+
   const offline = (value) => vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(!value);
   afterEach(() => { vi.restoreAllMocks(); onlineManager.setOnline(true); });
 
@@ -498,6 +595,7 @@ it('the stand-in server\'s own shift can be ended through the card', async () =>
     return json(status, body);
   });
   open({ userId: who.user.id, business: { id: who.bizProfile.id } });
+  expect(await screen.findByRole('group', { name: 'Shift summary' })).toHaveTextContent('Cover requests');
   await endIt();
   expect(await screen.findByTestId('my-shift-ended')).toHaveTextContent('3 h 0 min after it started');
 });

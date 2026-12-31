@@ -156,6 +156,29 @@ export function registerRetailTests() {
         expect(askedWith('GET', '/api/business-os/duty-handovers?kind=STOCK')).toBe(true);
       });
 
+      it('keeps a supervisor review in view even when all listed stock counts are closed', async () => {
+        mountPage(RetailInventory, { ...RETAIL, as: 'staff', rights: 'retail.view,retail.manage' });
+        const fetch = window.fetch;
+        window.fetch = async (input, init) => {
+          const url = String(input);
+          if (url.includes('/duty-handovers?kind=STOCK')) {
+            return Response.json({ success: true, eligible: [], offers: [],
+              review: [{ jobId: 'past', label: 'Previous count', reason: 'EXPIRED' }] });
+          }
+          const reply = await fetch(input, init);
+          if (!url.includes('/retail/stock-counts')) return reply;
+          const data = await reply.json();
+          return Response.json({ ...data, stockCounts: data.stockCounts.filter(row => row.status === 'RECONCILED') });
+        };
+        try {
+          openTab(/Stock counts/);
+          await screen.findByTestId('retail-stock-counts');
+          expect(screen.queryByText('SC-00003')).toBeNull();
+          expect(await screen.findByText('Review cover for Previous count.')).toBeInTheDocument();
+          expect(screen.getByText('Expired')).toBeInTheDocument();
+        } finally { window.fetch = fetch; }
+      });
+
       it('names the products of a stock count, never an id tail', async () => {
         mountPage(RetailInventory, RETAIL);
         openTab(/Stock counts/);

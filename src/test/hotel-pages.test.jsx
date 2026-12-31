@@ -817,6 +817,19 @@ describe('housekeeping', () => {
 
   // Rooms 204 and 202 are gifty.acquah's, 105 is samuel.kyei's (emp 3 and 4 in the stand-in).
   const GIFTY = 'as=staff&emp=3&rights=hotel.housekeeping.manage,hotel.rooms.view';
+  const LEGACY = GIFTY + '&legacyChecklist=1';
+  const reviewChecks = dialog => {
+    const unchecked = dialog.querySelectorAll('button[aria-pressed="false"]');
+    expect(unchecked.length).toBeGreaterThan(0);
+    const finish = within(dialog).getByRole('button', { name: 'Mark done' });
+    expect(finish).toBeDisabled();
+    for (const item of unchecked) {
+      expect(finish).toBeDisabled();
+      fireEvent.click(item);
+    }
+    expect(finish).toBeEnabled();
+    return finish;
+  };
   const cardOf = async (room) => (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText(room));
   const statOf = (label) => screen.getAllByText(label).map((e) => e.closest('.i-stat')).find(Boolean);
 
@@ -842,9 +855,34 @@ describe('housekeeping', () => {
     expect(within(dialog).getByText('Sent back after an inspection: Mould behind the bathroom mirror. Redo.')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Reassign' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: /Descale shower and taps/ }).disabled).toBe(false);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark done' }));
+    fireEvent.click(reviewChecks(dialog));
     await waitFor(() => expect(within(screen.getByTestId('column-COMPLETED')).queryByText('Room 105')).toBeTruthy());
     expect(within(screen.getByTestId('column-FAILED')).queryByText('Room 105')).toBeNull();
+  });
+
+  it('requires fresh checks on a failed clean before self-inspecting the new completion', async () => {
+    mount(<HotelHousekeeping />, startServer('as=staff&emp=4&rights=hotel.housekeeping.manage,hotel.housekeeping.inspect'));
+    fireEvent.click(await cardOf('Room 303'));
+    const dialog = await screen.findByTestId('task-dialog');
+    fireEvent.change(within(dialog).getByLabelText('Inspection note (needed to fail)'), { target: { value: 'Bins not emptied' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fail inspection' }));
+    await within(dialog).findByText(/Sent back after an inspection: Bins not emptied/);
+    expect(dialog.querySelectorAll('button[aria-pressed="true"]')).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText('Note for the inspector (optional)'), { target: { value: 'Bins emptied' } });
+    fireEvent.click(within(dialog).getByRole('switch'));
+    const finish = reviewChecks(dialog);
+    expect(asked('POST', /inspect$/)).toHaveLength(1);
+    fireEvent.click(finish);
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Done and inspected'));
+    const inspected = asked('POST', /inspect$/);
+    expect(inspected).toHaveLength(2);
+    expect(inspected[1].body.passed).toBe(true);
+    expect(inspected[1].body.expectedCompletedAt).not.toBe(inspected[0].body.expectedCompletedAt);
+    const { board } = await (await window.fetch('/api/business-os/hotel/housekeeping')).json();
+    const saved = board.inspected.find(t => t.room.roomNumber === '303');
+    expect(saved.description).toContain('Bins emptied');
+    expect(saved.completedAt).toBe(inspected[1].body.expectedCompletedAt);
+    expect(saved.checklistItems.every(i => i.done)).toBe(true);
   });
 
   it('failing an inspection moves the clean to "Sent back" with the reason just written', async () => {
@@ -945,7 +983,7 @@ describe('housekeeping', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'I will do it' }));
     fireEvent.click(await within(dialog).findByRole('switch'));
     toast.go.mockClear();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark done' }));
+    fireEvent.click(reviewChecks(dialog));
     if (step === 'neither') {
       await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Done and inspected'));
       expect(toast.stop).not.toHaveBeenCalled();
@@ -980,8 +1018,102 @@ describe('housekeeping', () => {
     expect(screen.queryByTestId('task-card')).toBeNull();
   });
 
+  it('holds every tick locally, including the last, until explicit completion with the inspector note', async () => {
+    const home = startServer(GIFTY);
+    const { board } = await (await window.fetch('/api/business-os/hotel/housekeeping')).json();
+    const task = board.inProgress.find(t => t.room.roomNumber === '204');
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf('Room 204'));
+    const dialog = await screen.findByTestId('task-dialog');
+    fireEvent.change(within(dialog).getByLabelText('Note for the inspector (optional)'), { target: { value: '  Mirror replaced  ' } });
+    const finish = reviewChecks(dialog);
+    expect(asked('PATCH', /checklist$/)).toHaveLength(0);
+    expect(asked('POST', /complete$/)).toHaveLength(0);
+    expect(within(dialog).getByText('To be cleaned')).toBeTruthy();
+    fireEvent.click(finish);
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Marked done, waiting for an inspector'));
+    expect(asked('POST', /complete$/).map(x => x.body)).toEqual([{
+      notes: 'Mirror replaced',
+      checklistReview: { version: task.updatedAt, roomId: task.roomId, items: task.checklistItems.map(i => ({ task: i.task.trim(), done: true })) },
+    }]);
+    const latest = (await (await window.fetch('/api/business-os/hotel/housekeeping')).json()).board.completed.find(t => t.id === task.id);
+    expect(latest.description).toContain('Mirror replaced');
+    expect(latest.checklistItems.every(item => item.done === true)).toBe(true);
+  });
+
+  it('invalidates a draft when a refreshed checklist changes and retains no local completion', async () => {
+    let client;
+    mount(<HotelHousekeeping />, startServer(GIFTY), c => { client = c; });
+    fireEvent.click(await cardOf('Room 204'));
+    const dialog = await screen.findByTestId('task-dialog');
+    const finish = reviewChecks(dialog);
+    const { board } = await (await window.fetch('/api/business-os/hotel/housekeeping')).json();
+    const task = board.inProgress.find(t => t.room.roomNumber === '204');
+    await window.fetch('/api/business-os/hotel/housekeeping/' + task.id + '/checklist', {
+      method: 'PATCH', body: JSON.stringify({ itemIndex: 0, done: false }),
+    });
+    await client.invalidateQueries({ queryKey: ['hotelBoard'] });
+    await waitFor(() => expect(finish).toBeDisabled());
+    expect(toast.stop).toHaveBeenCalledWith('The task changed. Review the current checklist again.');
+    expect(asked('POST', /complete$/)).toHaveLength(0);
+  });
+
+  it('can still finish a task created without a checklist', async () => {
+    const dialog = await openTask('Room 305');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I will do it' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Marked done, waiting for an inspector'));
+    expect(asked('POST', /complete$/)[0].body).toBeUndefined();
+  });
+
+  it.each([
+    { updatedAt: 'bad' }, { checklistVersion: null }, { checklistVersion: '2025-01-01T00:00:00.000Z' },
+    { checklistItems: [{ task: 'Bath', done: 'true' }] }, { checklistItems: undefined }, { checklistItems: [] },
+  ])(
+    'does not treat an unreadable checklist as empty %j', async patch => {
+      const home = startServer(GIFTY, async ({ path }, next) => {
+        const result = await next();
+        if (!path.endsWith('/housekeeping')) return result;
+        const body = await result.json();
+        Object.assign(body.board.inProgress.find(t => t.room.roomNumber === '204'), patch);
+        return Response.json(body);
+      });
+      mount(<HotelHousekeeping />, home);
+      fireEvent.click(await cardOf('Room 204'));
+      const dialog = await screen.findByTestId('task-dialog');
+      expect(within(dialog).getByText(/checklist could not be verified/)).toBeTruthy();
+      expect(within(dialog).getByRole('button', { name: 'Mark done' })).toBeDisabled();
+      expect(asked('POST', /complete$/)).toHaveLength(0);
+    }
+  );
+
+  it('does not self-inspect when a completion receipt omits the reviewed items', async () => {
+    const home = startServer('', async ({ path }, next) => {
+      const result = await next();
+      if (!path.endsWith('/complete')) return result;
+      const body = await result.json();
+      delete body.task.checklistItems;
+      return Response.json(body);
+    });
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf('Room 106'));
+    const dialog = await screen.findByTestId('task-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I will do it' }));
+    fireEvent.click(await within(dialog).findByRole('switch'));
+    toast.go.mockClear();
+    fireEvent.click(reviewChecks(dialog));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Could not confirm completion. Check the housekeeping board.'));
+    expect(asked('POST', /inspect$/)).toHaveLength(0);
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
   it('ticks a checklist item with the fields the server reads', async () => {
-    mount(<HotelHousekeeping />, startServer(GIFTY));
+    const legacy = startServer(LEGACY);
+    const { board } = await (await window.fetch('/api/business-os/hotel/housekeeping')).json();
+    const task = board.inProgress.find(t => t.room.roomNumber === '204');
+    expect(task.updatedAt).toMatch(/^\d{4}-/);
+    expect(task.checklistVersion).toBeUndefined();
+    mount(<HotelHousekeeping />, legacy);
     const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
     fireEvent.click(card);
     const dialog = await screen.findByTestId('task-dialog');
@@ -991,7 +1123,7 @@ describe('housekeeping', () => {
   });
 
   it('does not mark a room done when the checklist acknowledgement is for another task', async () => {
-    const home = startServer(GIFTY, ({ path }) => {
+    const home = startServer(LEGACY, ({ path }) => {
       if (path.endsWith('/checklist')) return new Response(JSON.stringify({ success: true, task: { id: 'another-task', status: 'COMPLETED' } }));
     });
     mount(<HotelHousekeeping />, home);
@@ -1004,7 +1136,7 @@ describe('housekeeping', () => {
   });
 
   it('the last tick completes the task and makes the room ready, not left "being cleaned"', async () => {
-    mount(<HotelHousekeeping />, startServer(GIFTY));
+    mount(<HotelHousekeeping />, startServer(LEGACY));
     const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
     fireEvent.click(card);
     const dialog = await screen.findByTestId('task-dialog');
@@ -1023,7 +1155,7 @@ describe('housekeeping', () => {
   });
 
   it('when making the room ready fails after the last tick, says so and keeps "Mark done" offered', async () => {
-    mount(<HotelHousekeeping />, startServer(`${GIFTY}&fail=hk-complete`));
+    mount(<HotelHousekeeping />, startServer(`${LEGACY}&fail=hk-complete`));
     const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
     fireEvent.click(card);
     const dialog = await screen.findByTestId('task-dialog');
@@ -1117,7 +1249,8 @@ describe('housekeeping', () => {
   it('the owner starts and finishes a clean themselves, without being on the staff list', async () => {
     const dialog = await openTask('Room 106');
     fireEvent.click(within(dialog).getByRole('button', { name: 'I will do it' }));
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Mark done' }));
+    await within(dialog).findByRole('button', { name: 'Mark done' });
+    fireEvent.click(reviewChecks(dialog));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Marked done, waiting for an inspector'));
     expect(asked('POST', /housekeeping\/[^/]+\/take$/)).toHaveLength(1);
     expect(asked('POST', /housekeeping\/[^/]+\/assign$/)).toHaveLength(0);
@@ -1145,13 +1278,13 @@ describe('housekeeping', () => {
     expect(within(dialog).queryByRole('button', { name: 'Take it over' })).toBeNull();
     fireEvent.click(item);
     await waitFor(() => expect(item.getAttribute('aria-pressed')).toBe('true'));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark done' }));
+    fireEvent.click(reviewChecks(dialog));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Marked done, waiting for an inspector'));
     expect(toast.stop).not.toHaveBeenCalled();
   });
 
   it('when the task was taken over meanwhile, shows the refusal and reads the board again', async () => {
-    const dialog = await openTask('Room 204', GIFTY);
+    const dialog = await openTask('Room 204', LEGACY);
     const taskPath = '/api/business-os/hotel/housekeeping';
     const { board } = await (await window.fetch(taskPath)).json();
     const [mine, samuels] = ['204', '105'].map((n) => board.inProgress.find((t) => t.room.roomNumber === n));
