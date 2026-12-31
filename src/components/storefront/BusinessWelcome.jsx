@@ -183,24 +183,18 @@ function ActiveWelcome({ business, category, content, scope, value, onChange, pl
 }
 
 export default function BusinessWelcome({ value, schemaVersion, onChange, ...props }) {
-  const [previous, setPrevious] = useState({ welcome: WELCOME_DEFAULTS });
   if (!supportsWelcome(props.category)) return null;
-  const valid = validWelcome(value, schemaVersion) && validPlacement(props.placement);
-  function toggle(event) {
-    if (valid) setPrevious({ welcome: value, placement: props.placement });
-    onChange(event.target.checked ? previous.welcome : null);
-    if (event.target.checked && previous.placement) props.onPlacement(previous.placement);
-  }
+  const style = value ?? WELCOME_DEFAULTS;
+  const valid = validWelcome(style, schemaVersion) && validPlacement(props.placement);
   return (
     <section className="i-card bw-editor">
       <div className="bw-grid">
         <div className="bw-intro">
           <h2 className="i-h3">Business welcome</h2>
-          <p className="i-small">Choose how customers arrive. Leave this off to open your storefront directly.</p>
-          <label>Show welcome<input type="checkbox" checked={value != null} onChange={toggle} disabled={value == null && schemaVersion !== undefined && schemaVersion !== 1} /></label>
-          {value != null && !valid && <p role="alert" className="i-small">This welcome is unsupported. Turn it off to clear it or reload Experience Studio.</p>}
+          <p className="i-small">Customers see your welcome when they open your business. Choose how your logo appears and how the page opens.</p>
+          {!valid && <p role="alert" className="i-small">This welcome style is unsupported. Reload Experience Studio before saving.</p>}
         </div>
-        {valid && <ActiveWelcome {...props} value={value} onChange={onChange} />}
+        {valid && <ActiveWelcome {...props} value={style} onChange={onChange} />}
       </div>
     </section>
   );

@@ -18,7 +18,7 @@ export function validWelcome(value, schemaVersion = 1) {
 }
 
 export function welcomeKept(sent, saved, previous) {
-  // Older clients omit the setting. Clearing it requires an explicit null.
+  // Compare against the last confirmed style when an older client omits the field.
   const intended = sent.welcome === undefined ? previous?.welcome : sent.welcome;
   if (intended == null) return saved?.welcome == null && saved?.welcomePlacement === undefined;
   const placement = sent.welcomePlacement ?? previous?.welcomePlacement ?? 'center';

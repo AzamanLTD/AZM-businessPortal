@@ -134,8 +134,8 @@ const endpoints = (send, sfRequest = unwrapped(send)) => ({
     if (!expectedUpdatedAt) {
       throw new Error('Nothing was saved: the version of these settings is not known. Load Experience Studio again.');
     }
-    if (!validPlacement(blueprint.welcomePlacement) || (blueprint.welcome != null && !validWelcome(blueprint.welcome, blueprint.schemaVersion))) {
-      throw new Error('This business welcome has unsupported settings. Turn it off or reload Experience Studio before saving.');
+    if (!validPlacement(blueprint.welcomePlacement) || (blueprint.welcome !== undefined && !validWelcome(blueprint.welcome, blueprint.schemaVersion))) {
+      throw new Error('This business welcome has unsupported settings. Reload Experience Studio before saving.');
     }
     const answer = await send(`${BASE}/me/experience`, {
       method: 'PUT',
