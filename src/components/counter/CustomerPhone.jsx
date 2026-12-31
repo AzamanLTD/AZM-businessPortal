@@ -19,7 +19,7 @@ function leftWords({ by, name, asked }) {
  * The customer's own phone, on the till's cart: a code to connect it, then who
  * is watching. A first name and a picture is all a shop ever sees of them.
  */
-export default function CustomerPhone({ live }) {
+export default function CustomerPhone({ live, outletId }) {
   const { bizProfile, user, isOwner } = useAuth();
   const [asking, setAsking] = useState(false);
   const [code, setCode] = useState('');
@@ -35,8 +35,8 @@ export default function CustomerPhone({ live }) {
     staleTime: 0,
     retry: false,
   });
-  const options = branches.isError ? [] : branches.data?.options ?? [];
-  const selected = basket?.branch?.id || branchId;
+  const options = branches.isError ? [] : (branches.data?.options ?? []).filter(b => !outletId || b.id === outletId);
+  const selected = outletId || basket?.branch?.id || branchId;
   const branch = selected ? options.find((b) => b.id === selected) : branches.data?.sole ? options[0] : null;
   const checking = branches.isFetching;
   const canConnect = !connecting && !!code.trim() && (!nearby || (!checking && !!branch));
@@ -104,7 +104,7 @@ export default function CustomerPhone({ live }) {
             <Button type="submit" variant="primary" busy={connecting} disabled={!canConnect}>Connect</Button>
             <Button type="button" variant="ghost" iconOnly icon={X} aria-label="Go on without the customer's phone" onClick={shut} />
           </div>
-          {nearby && options.length > 0 && (
+          {nearby && !outletId && options.length > 0 && (
             <select className="i-input" aria-label="Branch for this sale" style={{ minHeight: 48 }}
               value={branch?.id ?? ''} disabled={checking || connecting || (branches.data.sole && !!branch)}
               onChange={(e) => { setBranchId(e.target.value); setRefusal(null); }}>

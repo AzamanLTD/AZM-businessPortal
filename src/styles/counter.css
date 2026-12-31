@@ -194,6 +194,11 @@ button.pos-item__round:disabled, .pos-item[data-on] .pos-item__round[data-spent]
 }
 button.pos-notch__button { cursor: pointer; pointer-events: auto; }
 button.pos-notch__button::after { content: ''; position: absolute; inset: -4px; }
+/* Keep the full 48px touch area inside a narrow till, including the last
+   product in the row. Extending to the right adds sideways page scroll. */
+.pos[data-size='narrow'] .pos-grid .pos-notch:not([data-at='top']) button.pos-notch__button::after {
+  inset: -8px 0 0 -8px;
+}
 .pos-notch__button[data-on] { background: var(--text); color: var(--surface); }
 button.pos-notch__button:focus-visible { outline: none; box-shadow: var(--focus); }
 button.pos-notch__button:disabled { cursor: default; color: var(--text-3); }

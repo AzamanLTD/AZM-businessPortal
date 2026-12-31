@@ -31,11 +31,31 @@ import { counterStandIn } from './standin/counter';
 import { serve } from './standin/serve';
 import { ToastHost } from '../src/components/instrument';
 import Counter from '../src/pages/DineInV2.jsx';
+import POS from '../src/pages/POS.jsx';
 
 const q = new URLSearchParams(window.location.search);
 document.documentElement.classList.toggle('dark', q.get('theme') === 'dark');
 
 const { user, bizProfile, isOwner, failing, tabs, routes } = counterStandIn(q);
+const outletTill = q.has('outletTill');
+if (outletTill) {
+  // The cashier has no shop-wide rights. This till has just one assigned branch.
+  Object.assign(bizProfile, { category: 'RETAIL', business_type: 'RETAIL', businessName: 'Travel goods' });
+  const branch = { id: 'loc-2', label: 'East Legon branch' };
+  const get = (pattern, data) => ({
+    verb: 'GET', pattern, answer: () => ({ status: 200, body: { success: true, ...data } }),
+  });
+  routes.unshift(
+    get(/employees[/]me$/, { employee: { canUseTill: true, effectivePermissions: [] } }),
+    get(/pos[/]settlement$/, {
+      available: true, currency: 'GHS', methods: ['CASH'], taxRules: [], branches: [branch], branchRequired: true,
+    }),
+    get(/pos[/]products$/, { products: [
+      { id: 'r1', name: 'Weekend bag', priceGhs: '135.00', stockQty: 2, soldOut: false, branch },
+      { id: 'p4', name: 'Canvas tote', priceGhs: '55.00', stockQty: 5, soldOut: false, branch: null },
+    ], hasMore: false }),
+  );
+}
 serve(routes, { failing, delay: 120 });
 window.__harnessTabs = tabs;
 
@@ -46,7 +66,7 @@ createRoot(document.getElementById('root')).render(
     <AuthContext.Provider value={auth}>
       <LazyMotion features={domMax} strict>
         <MemoryRouter>
-          <Counter />
+          {outletTill ? <POS /> : <Counter />}
           <ToastHost />
         </MemoryRouter>
       </LazyMotion>

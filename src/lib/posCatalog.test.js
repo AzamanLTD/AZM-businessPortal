@@ -1,7 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  findByCode, loadCatalog, nameMatches, refreshDue, searchProducts, takeSold,
+  findByCode, loadCatalog, nameMatches, outletProducts, refreshDue, searchProducts, takeSold,
 } from './posCatalog';
+
+describe('a selected branch catalogue', () => {
+  it('adapts count by size and keeps the branch, picture, availability and section', async () => {
+    const list = outletProducts(async () => ({ success: true, nextCursor: null, products: [{
+      id: 'shirt', branch: { id: 'north' }, section: { id: 'shirts' }, imageUrl: 'shirt.png',
+      countedGroup: 'Size', stockBySize: [{ name: 'Medium', left: 2 }], soldOut: false,
+    }, { id: 'cap', branch: null, soldOut: true }] }), 'north');
+    const result = await loadCatalog(list);
+    expect(result.products[0]).toMatchObject({ locationId: 'north', catalogSectionId: 'shirts', imageUrls: ['shirt.png'],
+      sizeStock: { group: 'Size', left: { Medium: 2 } }, isAvailable: true });
+    expect(result.products[1]).toMatchObject({ locationId: null, isAvailable: false });
+  });
+
+  it('rejects a page for another outlet before it enters the cache', async () => {
+    const list = outletProducts(async () => ({ success: true, products: [{ id: 'cap', branch: { id: 'west' } }] }), 'north');
+    await expect(loadCatalog(list)).rejects.toThrow('Branch catalogue mismatch');
+  });
+});
 
 const rows = (from, n) => Array.from({ length: n }, (_, i) => ({ id: `p${from + i}`, name: `Item ${from + i}` }));
 /** A server holding `total` products, answering as listProducts does: 50 a page, the last row's id as the cursor. */

@@ -10,6 +10,26 @@ const send = (method, body) => ({method, body: JSON.stringify(body)});
 const fields = event => Object.fromEntries(new FormData(event.currentTarget));
 const options = rows => rows.map(row => <option key={row.id} value={row.id}>{row.label || row.username}</option>);
 
+function QuoteSummary({ order, outlets }) {
+  const { quote } = order;
+  const accepted = quote.status === 'ACCEPTED';
+  const original = toMinor(quote.original, 'GHS');
+  const total = toMinor(quote.total, 'GHS');
+  const saving = toMinor(quote.discount, 'GHS');
+  const valid = original != null && total != null && total > 0n && total < original &&
+    toMinor(order.amount, 'GHS') === (accepted ? total : original) &&
+    (quote.discount == null || saving === original - total);
+  if (!valid) return <p role="alert">The quote and order amounts could not be verified. Refresh before checking payment.</p>;
+  return <p className="shop-quote">
+    <strong>Version {quote.version} </strong>
+    {({SENT:'Quote sent', DECLINED:'Quote declined', EXPIRED:'Quote expired', ACCEPTED:'Quote accepted'})[quote.status] || quote.status}
+    {accepted ? ' · Was GHS ' + quote.original : ' · Proposed GHS ' + quote.total}
+    {saving != null && (accepted ? ' · Saved GHS ' : ' · Proposed saving GHS ') + quote.discount}
+    {quote.outlet && ' · Outlet ' + (outlets?.find(item => item.id === quote.outlet)?.label || quote.outlet)}
+    {quote.status === 'SENT' && quote.expiresAt && <time dateTime={quote.expiresAt}>Valid until {new Date(quote.expiresAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>}
+  </p>;
+}
+
 function QuoteForm({order, outlets, submit}) {
   const [price, setPrice] = useState(order.quote?.total ?? '');
   const original = toMinor(order.amount, 'GHS');
@@ -28,7 +48,8 @@ function QuoteForm({order, outlets, submit}) {
     <label>New total GHS (was {order.amount})<input name="total" inputMode="decimal" required value={price}
       onChange={event => setPrice(event.target.value)} aria-invalid={price !== '' && !valid} /></label>
     <button disabled={!valid}>{action}</button>
-    <p aria-live="polite">{valid ? 'Buyer saves GHS ' + minorToString(original - total, 'GHS')
+    <p aria-live="polite">{valid
+      ? total !== toMinor(order.quote?.total, 'GHS') && <><span>If accepted · </span><span>Buyer saves GHS {minorToString(original - total, 'GHS')}</span></>
       : price !== '' ? 'Enter a positive total below the original price with at most two decimal places.' : null}</p>
   </form>;
 }
@@ -124,6 +145,7 @@ function Panel({business}) {
         <strong>{o.orderRef} · GHS {o.amount}</strong>
         {o.title && <span className="shop-order-title">{o.title}</span>}
         {o.outlet && <span>Outlet {data.outlets?.find(item => item.id === o.outlet)?.label || o.outlet}</span>}
+        {o.quote && data.owner && <QuoteSummary order={o} outlets={data.outlets} />}
         {!o.version && data.owner && <>
           {!o.quote && <form onSubmit={e=>{
             e.preventDefault();
@@ -134,14 +156,6 @@ function Panel({business}) {
             <label>Confirm final GHS amount<input name="amount" inputMode="decimal" required/></label>
             <button>Accept order and confirm total</button>
           </form>}
-          {o.quote && <p className="shop-quote">
-            <strong>Version {o.quote.version} </strong>
-            {({SENT:'Quote sent',DECLINED:'Quote declined',EXPIRED:'Quote expired',ACCEPTED:'Quote accepted'})[o.quote.status] || o.quote.status}
-            {' · was GHS '+o.quote.original+' · now GHS '+o.quote.total}
-            {o.quote.discount && ' · saves GHS '+o.quote.discount}
-            {o.quote.outlet && ' · Outlet '+(data.outlets?.find(item=>item.id===o.quote.outlet)?.label || o.quote.outlet)}
-            {o.quote.status==='SENT' && o.quote.expiresAt && <time dateTime={o.quote.expiresAt}>Valid until {new Date(o.quote.expiresAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>}
-          </p>}
           {(!o.quote || ['SENT','DECLINED','EXPIRED'].includes(o.quote.status)) && <QuoteForm key={o.quote?.version??0} order={o} outlets={data.outlets}
             submit={body=>run(()=>request(orderPath(o.id)+'/quote',send('POST',body)),page)} />}
         </>}

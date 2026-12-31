@@ -17,8 +17,8 @@
  *     (`selection`), at the price of that choice; the server refuses a sale
  *     that leaves out a size that must be chosen;
  *   - a product with tracked stock (`stockQty` not null) cannot be sold past
- *     what is left, of its size when sizes are counted. The till sells only shared products,
- *     even when the cashier names a branch for a nearby customer.
+ *     what is left, of its size when sizes are counted. An outlet can sell its
+ *     own items as well as those shared by all the outlets.
  *   - cash is the only way to pay; the receipt shows the server's own figures;
  *   - the customer may watch the cart on their own phone and keep the receipt there
  *     (hooks/useLiveBasket.js); a sale never waits for that phone.
@@ -43,7 +43,7 @@ import { cashSuggestions } from '@/lib/cashAmounts';
 export { cashSuggestions };
 import { fmtCedi, toNumber } from '@/lib/commerceMoney';
 import {
-  findByCode, loadCatalog, nameMatches, refreshDue, searchProducts, takeSold,
+  findByCode, loadCatalog, nameMatches, outletProducts, refreshDue, searchProducts, takeSold,
 } from '@/lib/posCatalog';
 import {
   choiceWords, choicesOf, countedGroup, leftWith, lineKey, openGroup, priceWith,
@@ -105,11 +105,11 @@ const tracked = (product) => (Number.isInteger(product?.stockQty) ? product.stoc
 
 /**
  * Whether the till can sell this product, and if not, why. In the order the
- * server checks: on sale, one of this till's (no branch), a cedi price, stock.
+ * server checks: on sale, shared or at the selected outlet, a cedi price, stock.
  */
-export function tillSellable(product) {
+export function tillSellable(product, locationId) {
   if (product?.isAvailable === false) return 'Sold out';
-  if (product?.locationId) return 'Sold at one branch';
+  if (product?.locationId && product.locationId !== locationId) return 'Sold at one branch';
   if (cediPrice(product) === null) return 'No cedi price';
   const left = tracked(product);
   if (left !== null && left <= 0) return 'Out of stock';
@@ -185,7 +185,7 @@ export function cashCheck(text, total) {
  * arrive (`complete` false) says nothing about a product it lacks: that line
  * stays as it is.
  */
-export function reconcileCart(cart, catalog, { complete = true } = {}) {
+export function reconcileCart(cart, catalog, { complete = true, locationId } = {}) {
   const byId = new Map((catalog || []).map((p) => [p.id, p]));
   const notes = [];
   const next = [];
@@ -195,7 +195,7 @@ export function reconcileCart(cart, catalog, { complete = true } = {}) {
     // The lines kept so far count first, so two sizes cannot share the last one.
     const most = product ? mostOfLine(product, line, next) : 0;
     const price = product ? priceOfLine(product, line.selection) : null;
-    const why = product ? tillSellable(product) : 'No longer listed';
+    const why = product ? tillSellable(product, locationId) : 'No longer listed';
     const what = line.choices ? `${line.name} (${line.choices})` : line.name;
     const gone = why || (openGroup(product, line.selection) ? 'Its choices changed' : null)
       || (price === null ? 'No cedi price' : null) || (most <= 0 ? 'Out of stock' : null);
@@ -432,8 +432,14 @@ export function tillTax(subtotal, rules) {
 }
 
 export default function POS() {
-  const { bizProfile, user } = useAuth();
-  const { hasPermission } = usePermission();
+  const { bizProfile, user, isAdminView } = useAuth();
+  // A different cashier or business never inherits an outlet or a late sale response.
+  return <Till key={JSON.stringify([bizProfile?.id, user?.id, isAdminView])} />;
+}
+
+function Till() {
+  const { bizProfile, user, isAdminView } = useAuth();
+  const { hasPermission, canUseTill, isOwner } = usePermission();
   const qc = useQueryClient();
   const online = useOnlineStatus();
   const [frame, room] = useRoom();
@@ -445,8 +451,6 @@ export default function POS() {
   // The offline queue of this business and this person only.
   const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
-  // The customer's own phone, showing this cart as it is rung up.
-  const live = useLiveBasket(cart, bizProfile?.id);
   const send = useMemo(() => workplaceRequest(request, bizProfile?.id), [bizProfile?.id]);
   const [activeCategory, setActiveCategory] = useState('ALL');
   const [searchQ, setSearchQ] = useState('');
@@ -465,7 +469,34 @@ export default function POS() {
   const [syncing, setSyncing] = useState(false);
   // Backend POS charge routes (pos/order, pos/cash-sale, pos/cash-close-tab)
   // all require orders.manage — the canonical key the server enforces.
-  const canRing = hasPermission('orders.manage');
+  const canRing = hasPermission('orders.manage', '/pos');
+  const shop = businessTypeOf(bizProfile) === 'RETAIL';
+  const [outlet, setOutlet] = useState('');
+  const settlementQuery = useQuery({
+    queryKey: ['pos-settlement', bizProfile?.id, 'tax', user?.id, shop],
+    queryFn: () => send('/api/business-os/pos/settlement?includeTax=1' + (shop ? '&includeBranches=1' : '')),
+    enabled: canRing && !isAdminView,
+    placeholderData: () => undefined,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const terms = settlementQuery.data;
+  const tillClosed = terms?.available === false;
+  const branches = shop && terms?.success && Array.isArray(terms.branches)
+    ? terms.branches.filter(b => typeof b?.id === 'string' && b.id.trim() && typeof b.label === 'string' && b.label.trim())
+    : [];
+  const selected = branches.find(b => b.id === outlet);
+  const locationId = selected?.id;
+  // Older tills have no branch picker. A required or withdrawn selection must
+  // never fall back to selling against the whole business.
+  const scopedStaff = shop && !isOwner && canUseTill === true;
+  const denied = shop && (!canRing || [401, 403].includes(settlementQuery.error?.statusCode)
+    || (scopedStaff && (terms?.success !== true || !Array.isArray(terms.branches) || typeof terms.branchRequired !== 'boolean')));
+  const awaitingScope = shop && canRing && settlementQuery.isPending && !isAdminView;
+  const needsBranch = shop && !selected && (terms?.branchRequired === true || !!outlet);
+  const blocked = denied || needsBranch || awaitingScope;
+  const live = useLiveBasket(cart, bizProfile?.id, locationId);
+
   // A lost answer can follow a committed sale. Keep the same key for retries,
   // both at the till and when replaying a queued sale.
   const recordSale = async (payload) => {
@@ -478,12 +509,12 @@ export default function POS() {
     }
     const order = answer?.order;
     if (answer?.success !== true || !order?.id || order.status !== 'COMPLETED'
-        || order.businessProfileId !== bizProfile?.id || order.idempotencyKey !== payload.idempotencyKey) {
+        || order.businessProfileId !== bizProfile?.id || order.idempotencyKey !== payload.idempotencyKey
+        || (payload.locationId && payload.locationId !== order.locationId)) {
       throw new Error('Sale not confirmed');
     }
     return answer;
   };
-  const { isAdminView } = useAuth();
 
   const refreshOutbox = useCallback(() => {
     setOutboxCount(outbox.queued().length);
@@ -493,7 +524,8 @@ export default function POS() {
   useEffect(() => { refreshOutbox(); }, [refreshOutbox]);
 
   // One business's catalogue: a person who switches business never sees the last one's.
-  const catalogKey = ['pos-products', bizProfile?.id, user?.id];
+  const useTillCatalog = !!locationId || scopedStaff;
+  const catalogKey = ['pos-products', bizProfile?.id, user?.id, locationId ?? null, useTillCatalog];
   const {
     data: catalog, isLoading: loadingProducts, isFetching: fetchingProducts, error: productsError,
     dataUpdatedAt: catalogAt, refetch: refetchProducts,
@@ -502,7 +534,8 @@ export default function POS() {
     placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
       const held = () => qc.getQueryData(catalogKey);
-      const answer = await loadCatalog(productsFor(bizProfile?.id).list, {
+      const list = useTillCatalog ? outletProducts(send, locationId) : productsFor(bizProfile?.id).list;
+      const answer = await loadCatalog(list, {
         signal,
         // The first time, items can be sold as they arrive.
         onProgress: (soFar) => {
@@ -513,16 +546,18 @@ export default function POS() {
       if (!answer.complete && held()?.complete) throw new Error('The catalogue did not all arrive.');
       return answer;
     },
-    enabled: !isAdminView, // product catalog is owner-only — refused in admin view
+    enabled: !isAdminView && !blocked,
     staleTime: 5 * 60_000,
   });
-  const productsData = catalog?.products ?? NO_PRODUCTS;
+  const productsData = blocked ? NO_PRODUCTS : catalog?.products ?? NO_PRODUCTS;
   const partial = catalog?.complete === false;
   // A refresh that failed leaves the items that were there; a refusal does not.
   const productsFailed = Boolean(productsError) && (!catalog || [401, 403].includes(productsError.statusCode));
 
   /** The stock after a sale the server recorded, without asking for a long catalogue each time. */
   const refreshAfterSale = (sold) => {
+    // Shared stock also appears in the other outlets' cached catalogues.
+    if (shop) qc.invalidateQueries({ queryKey: catalogKey.slice(0, 3), type: 'inactive' });
     const state = qc.getQueryState(catalogKey);
     // A read started before the sale must not overwrite its stock update.
     const interrupted = state?.fetchStatus === 'fetching';
@@ -533,18 +568,6 @@ export default function POS() {
     }
     if (interrupted || !sold || state?.error || refreshDue(state?.data, Date.now() - (state?.dataUpdatedAt ?? 0))) qc.invalidateQueries({ queryKey: catalogKey });
   };
-
-  // GET /api/business-os/pos/settlement (orders.manage): whether the server
-  // records a till sale at all. Unknown (not asked, failed, or an older server
-  // without the route) blocks nothing; a plain "no" does.
-  const settlementQuery = useQuery({
-    queryKey: ['pos-settlement', bizProfile?.id, 'tax'],
-    queryFn: () => send('/api/business-os/pos/settlement?includeTax=1'),
-    enabled: canRing && !isAdminView,
-    staleTime: 60_000,
-    retry: false,
-  });
-  const tillClosed = settlementQuery.data?.available === false;
 
   const { groups: categories, keyOf: kindOf, labelOf, nameOf } = useMenuGroups(productsData, { businessId: bizProfile?.id, enabled: !isAdminView && productsData.length > 0 });
 
@@ -566,6 +589,7 @@ export default function POS() {
   // While the payment is open the cart is what is being paid for: nothing is
   // added or taken away (a paired phone's scan included) until it is done.
   const locked = showPayment;
+  const outletLocked = !!(cart.length || choosing || locked || completedOrder || takingBack || live.basket || live.connecting);
   const cartRef = useRef(cart);
   cartRef.current = cart;
 
@@ -575,7 +599,8 @@ export default function POS() {
    */
   const addToCart = (product, selection) => {
     if (locked) return 'finish the payment first';
-    const why = tillSellable(product);
+    if (blocked || productsFailed) return 'check access to this till first';
+    const why = tillSellable(product, locationId);
     if (why) return why.toLowerCase();
     if (selection === undefined && choicesOf(product).length > 0) { setChoosing(product); return null; }
     const line = { id: product.id, selection: selection || undefined };
@@ -623,28 +648,37 @@ export default function POS() {
   // cashier is told, so the charge is never for a stale basket.
   useEffect(() => {
     if (locked || loadingProducts || productsError || cartRef.current.length === 0) return;
-    const { cart: next, notes } = reconcileCart(cartRef.current, productsData, { complete: !partial });
+    const { cart: next, notes } = reconcileCart(cartRef.current, productsData, { complete: !partial, locationId });
     if (next !== cartRef.current) setCart(next);
     if (notes.length > 0) toast.stop(`The ${say.basket.toLowerCase()} changed`, { description: notes.join('. ') + '.' });
-  }, [productsData, partial, locked, loadingProducts, productsError]);
+  }, [productsData, partial, locked, loadingProducts, productsError, locationId]);
 
-  // Another business: its till starts empty.
+  // Switching branches starts a fresh sale and releases the previous phone.
   const bizId = bizProfile?.id;
-  const tillScope = JSON.stringify([bizId, user?.id]);
+  const tillScope = JSON.stringify([bizId, user?.id, locationId, denied, needsBranch]);
   const lastScope = useRef(tillScope);
+  const currentScope = useRef(null);
   useEffect(() => {
-    if (!canRing || isAdminView || tillClosed) live.letGo();
+    currentScope.current = tillScope;
+    return () => { currentScope.current = null; };
+  }, [tillScope]);
+  useEffect(() => {
+    if (outlet && !locationId) setOutlet('');
+    if (!canRing || isAdminView || tillClosed || blocked || productsFailed) {
+      live.letGo();
+      setShowPayment(false);
+    }
     if (lastScope.current === tillScope) return;
     lastScope.current = tillScope;
     live.letGo();
     live.seen();
     checkoutIntentRef.current = null;
     setCart([]); setShowPayment(false); setChoosing(null); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
-  }, [tillScope, canRing, isAdminView, tillClosed, live.letGo, live.seen]);
+  }, [tillScope, canRing, isAdminView, tillClosed, blocked, productsFailed, outlet, locationId, live.letGo, live.seen]);
 
   /** A customer's code read by a scanner: their phone, not an item. */
   const connectPhone = async (code) => {
-    if (!canRing || isAdminView || tillClosed || locked) return;
+    if (!canRing || isAdminView || tillClosed || locked || blocked || productsFailed) return;
     const why = await live.connect(code);
     if (why) toast.stop(why);
   };
@@ -748,6 +782,9 @@ export default function POS() {
   const checkoutIntentRef = useRef(null);
 
   const placeOrderMutation = useMutation({
+    // This mutation itself writes the offline queue. Pausing it until the
+    // network returns would leave the sale only in memory on a closed till.
+    networkMode: 'always',
     // `sold` is the cart as it was when the payment was confirmed: what is
     // sent, queued and printed is that, never a cart that moved meanwhile.
     mutationFn: async ({ method, cashGiven, azmAmount, sold: cart, estimate }) => {
@@ -765,11 +802,15 @@ export default function POS() {
       };
       // The branch is part of the server fingerprint. A phone going away
       // after a lost sale reply must not mint a second charge or move a sale.
-      const { liveBasketId, locationId } = live.forSale();
+      const { liveBasketId, locationId: phoneBranch } = live.forSale();
+      if (blocked || productsFailed || tillClosed || !canRing || (outlet && phoneBranch && phoneBranch !== outlet)) {
+        throw Object.assign(new Error('Check the branch before charging.'), { statusCode: 409 });
+      }
+      const saleBranch = locationId || phoneBranch;
       const reusableKey = resolveIntentKey(checkoutIntentRef.current, checkout);
       if (!reusableKey) {
-        checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout), locationId };
-      } else if (locationId && locationId !== checkoutIntentRef.current.locationId) {
+        checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout), locationId: saleBranch };
+      } else if (saleBranch && saleBranch !== checkoutIntentRef.current.locationId) {
         throw Object.assign(new Error('The branch changed. Check Orders before retrying at the original branch.'), { statusCode: 409 });
       }
       const payload = {
@@ -785,12 +826,16 @@ export default function POS() {
         outbox.enqueue({ type: 'CREATE_ORDER', payload }, {
           items: cart.map((i) => ({ name: i.choices ? `${i.name} (${i.choices})` : i.name, qty: i.qty, price: i.price })), total, currency: 'GHS',
         });
+        if (!outbox.queued().some(entry => entry.payload?.idempotencyKey === payload.idempotencyKey)) {
+          throw Object.assign(new Error('This device could not keep the sale. Reconnect before charging.'), { statusCode: 507 });
+        }
         refreshOutbox();
         return { offline: true };
       }
       return recordSale(payload);
     },
     onSuccess: (data, vars) => {
+      if (vars.scope !== currentScope.current) return;
       // The intent is settled (order created or safely enqueued offline with
       // its key). The next checkout mints a fresh identity.
       checkoutIntentRef.current = null;
@@ -809,7 +854,8 @@ export default function POS() {
       if (!data?.offline) refreshAfterSale(data?.duplicate ? null : vars.sold);
       if (!data?.offline) toast.go('Sale recorded');
     },
-    onError: (err) => {
+    onError: (err, vars) => {
+      if (vars.scope !== currentScope.current) return;
       // A definitive server answer means the order did NOT go through. No
       // HTTP answer (network drop, timeout) means the outcome is UNKNOWN —
       // the order may exist. The intent key is kept so a re-charge of the
@@ -825,12 +871,18 @@ export default function POS() {
   });
 
   useEffect(() => {
-    if (!online || outboxCount === 0) return;
+    if (!online || outboxCount === 0) { setSyncing(false); return; }
+    let active = true;
     const syncOutbox = async () => {
       setSyncing(true);
-      const { synced, kept, voided } = await outbox.sync(
-        recordSale,
-      );
+      // Each replay starts a fresh request with the current credentials.
+      // If the till closed between sales, keep the rest in the original
+      // cashier's queue, with their keys and outlet IDs unchanged.
+      const { synced, kept, voided } = await outbox.sync((payload) => {
+        if (!active) throw new Error('Till closed before replay');
+        return recordSale(payload);
+      });
+      if (!active) return;
       refreshOutbox(); setSyncing(false);
       if (synced > 0) { toast.go(`${synced} offline order(s) synced!`); qc.invalidateQueries({ queryKey: ['orders'] }); refreshAfterSale(null); }
       if (voided.length > 0) {
@@ -841,6 +893,7 @@ export default function POS() {
       if (kept > 0) toast.stop(`${kept} order(s) are not sent yet — will retry.`);
     };
     syncOutbox();
+    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online, outboxCount, outbox]);
 
@@ -848,11 +901,24 @@ export default function POS() {
   const folded = room === 'narrow' && !cartOpen && cart.length > 0;
   const lowAt = (p) => (Number.isInteger(p.lowStockThreshold) ? p.lowStockThreshold : 5);
 
+  const outletPicker = branches.length > 0 && !denied && !isAdminView && (
+    <select className="i-input" aria-label="Till outlet" style={{ minHeight: 48 }}
+      value={locationId ?? ''}
+      disabled={outletLocked}
+      onChange={(e) => { if (!outletLocked && !cartRef.current.length) setOutlet(e.target.value); }}>
+      <option value="" disabled={terms.branchRequired === true}>{terms.branchRequired ? 'Choose an outlet' : 'Shared items only'}</option>
+      {branches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
+    </select>
+  );
+  const choosingOutlet = blocked && !awaitingScope && !isAdminView;
   let items;
-  if (loadingProducts) {
+  if (loadingProducts || awaitingScope) {
     items = <div className="pos-grid">{Array.from({ length: 12 }).map((_, i) => <Skel key={i} h={196} style={{ borderRadius: 'var(--r5)' }} />)}</div>;
   } else if (isAdminView) {
     items = <OwnerOnlyRefusal label="The product catalog (POS can only run for the business owner)" testId="pos-owner-only-products" />;
+  } else if (blocked) {
+    items = <Empty icon={ShoppingCart} title="No branch confirmed for this till"
+      body="Ask the owner to check your till access." />;
   } else if (productsFailed) {
     items = (
       <div data-testid="pos-products-failed" role="status" className="i-failed" style={{ height: '100%' }}>
@@ -886,7 +952,7 @@ export default function POS() {
         {visibleProducts.slice(0, shown).map(product => {
           const inCart = cart.reduce((n, i) => (i.id === product.id ? n + i.qty : n), 0);
           const price = cediPrice(product);
-          const why = tillSellable(product);
+          const why = tillSellable(product, locationId);
           const left = tracked(product);
           return (
             <ItemTile key={product.id} product={product} hitTestId="pos-item" inertButton
@@ -913,7 +979,7 @@ export default function POS() {
   // What the cashier should know about the items on the screen: they are not
   // all here yet, they will not all come, or they are from an earlier answer.
   let catalogNote = null;
-  if (catalog && !productsFailed && (partial || productsError)) {
+  if (!blocked && catalog && !productsFailed && (partial || productsError)) {
     const loadingRest = partial && fetchingProducts;
     catalogNote = (
       <div data-testid="pos-catalog-note" className={`i-banner${loadingRest ? '' : ' i-banner--hold'}`}>
@@ -938,15 +1004,15 @@ export default function POS() {
     <div ref={frame} className="pos" data-size={room} data-testid="till" data-parts="off">
       <h1 className="sr-only">Point of sale</h1>
       <div className="pos-tillbar">
-        <div className="pos-menu__find pos-tillbar__find">
+        {!blocked && <div className="pos-menu__find pos-tillbar__find">
           <Input icon={retail ? ScanBarcode : Search} value={searchQ} onChange={e => setSearchQ(e.target.value)} onKeyDown={onSearchKey}
-            placeholder={say.find} aria-label="Search items"
+            placeholder={retail && room === 'narrow' ? 'Scan or search by name or SKU' : say.find} aria-label="Search items"
             style={{ height: 'var(--h-lg)', paddingRight: searchQ ? 44 : undefined }} />
           {searchQ && (
             <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Clear the search" onClick={() => setSearchQ('')}
               style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
           )}
-        </div>
+        </div>}
         <span className="pos-tillbar__state">
           <Tag tone={online ? 'go' : 'hold'}>{online ? (syncing ? 'Syncing…' : 'Online') : 'Offline'}</Tag>
           {outboxCount > 0 && <Tag tone="hold">{outboxCount} queued</Tag>}
@@ -1012,7 +1078,15 @@ export default function POS() {
         </div>
       )}
 
-      <div className="pos-body">
+      {choosingOutlet ? (
+        <section className="i-card" aria-label="Till access" style={{ padding: 20, width: '100%', maxWidth: 480, marginInline: 'auto', display: 'grid', gap: 12, alignSelf: 'start', boxSizing: 'border-box' }}>
+          {outletPicker ? <>
+            <h2 className="i-h3">Choose the branch for this sale</h2>
+            {outletPicker}
+            <p className="i-small" style={{ margin: 0 }}>You’ll see shared items and stock at this branch.</p>
+          </> : items}
+        </section>
+      ) : <div className="pos-body">
         <section aria-label="Items" className="pos-menu">
           <div className="pos-menu__bar"><CategoryRail categories={railCategories} total={railTotal} value={activeCategory} onChange={setActiveCategory} /></div>
           <div className="pos-menu__main">
@@ -1041,7 +1115,8 @@ export default function POS() {
                 )}
               </div>
             </div>
-            {canRing && !isAdminView && !tillClosed && !completedOrder && (online || live.basket) && <CustomerPhone key={tillScope} live={live} />}
+            {outletPicker}
+            {canRing && !blocked && !productsFailed && !isAdminView && !tillClosed && !completedOrder && (online || live.basket) && <CustomerPhone key={tillScope} live={live} outletId={locationId} />}
           </header>
 
           <div className="pos-ticket__scroll" hidden={folded}>
@@ -1068,7 +1143,7 @@ export default function POS() {
                 <span className="i-h3">Total</span>
                 <span className="pos-ticket__due-fig i-num" aria-live="polite" data-testid="pos-total">{fmt(total)}</span>
               </div>
-              <Button variant="primary" size="lg" icon={Banknote} onClick={() => { live.cancelConnect(); setShowPayment(true); }} disabled={!canRing || tillClosed} style={{ width: '100%' }}>
+              <Button variant="primary" size="lg" icon={Banknote} onClick={() => { live.cancelConnect(); setShowPayment(true); }} disabled={!canRing || tillClosed || blocked || productsFailed} style={{ width: '100%' }}>
                 Charge {fmt(total)}
               </Button>
               {!canRing && <p className="i-small" style={{ margin: 0 }}>Taking payment needs the right to manage orders.</p>}
@@ -1080,7 +1155,7 @@ export default function POS() {
             </footer>
           )}
         </aside>
-      </div>
+      </div>}
 
       {choosing && (
         <ChooseOptions product={choosing} base={toPesewas(cediPrice(choosing))} into={say.basket.toLowerCase()}
@@ -1091,11 +1166,11 @@ export default function POS() {
             if (why) toast.stop(`${choosing.name}: ${why}`);
           }} />
       )}
-      {showPayment && (
+      {showPayment && !blocked && !tillClosed && !productsFailed && (
         <PaymentModal total={total} taxUnknown={taxEstimate == null}
           onClose={() => { if (!placeOrderMutation.isPending) setShowPayment(false); }}
           onConfirm={(payData) => placeOrderMutation.mutate({
-            ...payData, sold: cart, estimate: { subtotal, tax: taxEstimate, total },
+            ...payData, scope: tillScope, sold: cart, estimate: { subtotal, tax: taxEstimate, total },
           })} isLoading={placeOrderMutation.isPending} />
       )}
       {completedOrder && (

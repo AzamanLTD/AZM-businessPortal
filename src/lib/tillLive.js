@@ -42,11 +42,11 @@ export async function presenceBranches(businessId, userId, isOwner) {
 export function tillLiveFor(businessId) {
   const send = workplaceRequest(request, businessId);
   return {
-    /** Four digits ask at this outlet only. Shopping codes, QR and full numbers keep their original contract. */
+    /** Four digits ask at this outlet only. Other codes can also price an outlet's items. */
     connect: async (code, locationId) => {
       const nearby = isPresenceCode(code);
       if (nearby && (typeof locationId !== 'string' || !locationId.trim())) throw new Error('Choose a branch.');
-      return send('/api/business-os/pos/live', { method: 'POST', body: JSON.stringify(nearby ? { code, locationId } : { code }) });
+      return send('/api/business-os/pos/live', { method: 'POST', body: JSON.stringify({ code, locationId }) });
     },
     read: (id) => send(at(id)),
     /** The whole basket as it is now; `change` goes up by one each time. */

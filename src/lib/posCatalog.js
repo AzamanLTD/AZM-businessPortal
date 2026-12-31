@@ -11,6 +11,38 @@
 
 import { withoutSold } from '@/lib/itemChoices';
 
+// The scoped till endpoint returns a smaller product view than the owner's
+// catalogue. Restore the fields used by the existing scanner and size picker.
+export function outletProducts(send, branchId) {
+  return async (params) => {
+    const query = new URLSearchParams(branchId ? { ...params, branchId } : params);
+    const page = await send('/api/business-os/pos/products?' + query);
+    if (page?.success !== true || !Array.isArray(page.products)) throw new Error('Branch catalogue unavailable.');
+    return {
+      ...page,
+      hasMore: page.nextCursor != null,
+      products: page.products.map((row) => {
+        if ((row.branch != null && !row.branch.id) || (branchId && (
+          (row.branch != null && row.branch.id !== branchId)
+          || (row.locationId != null && row.locationId !== branchId)))) {
+          throw new Error('Branch catalogue mismatch.');
+        }
+        return {
+          ...row,
+          locationId: row.branch?.id ?? row.locationId ?? null,
+          catalogSectionId: row.section?.id,
+          imageUrls: row.imageUrl ? [row.imageUrl] : [],
+          isAvailable: row.soldOut === false,
+          sizeStock: row.countedGroup ? {
+            group: row.countedGroup,
+            left: Object.fromEntries(row.stockBySize.map(({ name, left }) => [name, left])),
+          } : null,
+        };
+      }),
+    };
+  };
+}
+
 export const PAGE_SIZE = 50;
 /** The pages asked for one after the other; from there on, one every PACE_MS. */
 const QUICK_PAGES = 20;

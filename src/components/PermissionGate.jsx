@@ -54,7 +54,7 @@ export function PermissionGate({ permission, ownerOnly = false, area, children }
   if (ownerOnly) {
     return isOwner ? children : <AccessRefused area={area || 'this area'} required="business ownership" />;
   }
-  if (permission && !hasPermission(permission)) {
+  if (permission && !hasPermission(permission, area)) {
     return <AccessRefused area={area || 'this area'} required={permission} />;
   }
   return children;
