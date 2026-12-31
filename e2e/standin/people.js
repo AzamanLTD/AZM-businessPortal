@@ -1073,6 +1073,30 @@ export function peopleStandIn(q, who) {
       const asked = new Headers(headers).get('x-azaman-business');
       return ok({ success: true, shifts: shifts.filter((s) => s.userId === actorId && (!asked || s.businessProfileId === asked)).sort((a, c) => ms(a.startTime) - ms(c.startTime)) });
     }),
+    // The people fixture owns the schedule and cover requests. It cannot
+    // speak for the duty queues of other fixtures.
+    R('GET', at(`${B}/employees/work/brief`), 'my-brief', (m, b, url, headers) => {
+      const businessProfileId = new Headers(headers).get('x-azaman-business');
+      const shiftId = qsOf(url).get('shiftId');
+      const shift = shiftById(shiftId);
+      if (businessProfileId !== bizId || !shift || shift.userId !== actorId || shift.businessProfileId !== bizId ||
+          !['CLOCKED_IN', 'LATE'].includes(shift.status) || shift.clockOutTime) {
+        return { status: 404, body: { success: false, message: 'This shift is not open here.' } };
+      }
+      const tomorrow = new Date(NOW).setUTCHours(24, 0, 0, 0);
+      const future = shifts.filter(s => s.businessProfileId === bizId && s.userId === actorId &&
+        s.employeeId === shift.employeeId && s.status === 'SCHEDULED' && ms(s.startTime) > NOW);
+      const cover = swaps.filter(s => s.status === 'PENDING' && s.requestingUserId === actorId &&
+        future.some(t => t.id === s.requestingShiftId)).length;
+      return ok({
+        success: true, businessProfileId, shiftId,
+        metrics: [
+          { label: 'Later today', value: future.filter(s => ms(s.startTime) < tomorrow).length, source: 'LATER_TODAY' },
+          { label: 'Cover requests', value: cover, source: 'COVER_REQUESTS' },
+        ],
+        checked: ['Pending cover requests'], items: cover ? [{ text: 'Pending cover requests: ' + cover }] : [],
+      });
+    }),
     // routes/businessOSRoutes.js POST /employees/shifts/:shiftId/clock-in — { success, shift }; LATE when it is past the start time (shiftService.js clockIn)
     R('POST', at(`${B}/employees/shifts/:id/clock-in`), 'my-shifts-write', (m) => {
       const s = shiftById(m[1]);

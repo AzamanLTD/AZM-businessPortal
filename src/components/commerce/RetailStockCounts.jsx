@@ -402,7 +402,8 @@ export default function RetailStockCounts({ query, names, canManage, canTransfer
         )}
       </div>
       {startError && <Failed inline title={startError} />}
-      {canTransfer && query.isSuccess && counts.some((count) => ['OPEN', 'COUNTED'].includes(count.status)) && (
+      {/* The latest 50 counts can omit an older assignment still awaiting cover. */}
+      {canTransfer && query.isSuccess && (
           <DutyHandovers businessId={businessId} kind="STOCK" onChanged={() => query.refetch()} />
         )}
       {body}

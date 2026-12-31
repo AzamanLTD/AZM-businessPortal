@@ -171,6 +171,40 @@ describe('worker handovers', () => {
 });
 
 describe('handover visibility', () => {
+  it.each([
+    ['ROOM', 'SUPERVISOR', 'DECLINED', 'Declined'],
+    ['STOCK', 'MANAGER', 'EXPIRED', 'Expired'],
+    ['STOCK', 'SUPERVISOR', 'SHIFT_UNAVAILABLE', 'Shift ended or eligibility changed'],
+    ['TABLE', 'MANAGER', 'SHIFT_UNAVAILABLE', 'Shift ended or eligibility changed'],
+  ])('shows a scoped %s review to a %s for %s without granting actions', async (kind, role, reason, label) => {
+    session.user.role = role;
+    request.mockResolvedValueOnce({ ...empty, review: [{ ...jobs[kind], reason, peer }] });
+    render(panel(kind));
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.getByText('Review cover for ' + (jobs[kind].label || 'T1') + '.')).toBeInTheDocument();
+    expect(workplace(reads()[0][1])).toBe('east');
+    expect(screen.queryByText(/Esi|No handovers waiting/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Accept|Decline|Offer/ })).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('keeps older and unfamiliar reviews useful without echoing unrecognised details', async () => {
+    request.mockResolvedValueOnce({ ...empty, review: [
+      { ...jobs.ROOM }, { jobId: 'job-2', label: 'Room 2', reason: 'private note' },
+    ] });
+    render(panel());
+    expect(await screen.findByText('Review cover for Room 1.')).toBeInTheDocument();
+    expect(screen.getByText('Review cover for Room 2.')).toBeInTheDocument();
+    expect(screen.queryByText(/private note|No handovers waiting/)).toBeNull();
+  });
+
+  it('never reports a clear queue when review details are incomplete', async () => {
+    request.mockResolvedValueOnce({ ...empty, review: [{ jobId: 'job-1', reason: 'EXPIRED' }] });
+    render(panel());
+    expect(await screen.findByText(/Some cover details are unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/No handovers waiting/)).toBeNull();
+  });
+
   it('a mismatched workplace, admin view or missing worker never fetches duties', () => {
     const view = render(<DutyHandovers businessId="west" kind="ROOM" />);
     session.isAdminView = true;

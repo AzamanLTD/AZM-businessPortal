@@ -98,6 +98,38 @@ function Frame({ tag, children }) {
   );
 }
 
+// Ask again on the final review. Leaving this workplace or folding the desk
+// releases the active query. The brief never blocks an employee's clock-out.
+function ShiftBrief({ who, shiftId, closing = false }) {
+  const brief = useQuery({
+    ...READ,
+    queryKey: ['my-shift', who.businessId, who.userId, 'brief', shiftId, closing],
+    queryFn: ({ signal }) => myShiftApi.brief(who, shiftId, signal),
+    staleTime: 0, gcTime: 0, refetchOnMount: 'always', refetchInterval: closing ? TICK : EVERY,
+  });
+  if (brief.isFetching || brief.isPending) return <span className="i-small" role="status">Checking your shift summary…</span>;
+  if (!brief.isSuccess) return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <span className="i-small">Shift summary unavailable. Check outstanding work with your team.</span>
+      <Button variant="ghost" style={TALL} onClick={() => brief.refetch()}>Retry summary</Button>
+    </div>
+  );
+  const { metrics, needsReview, station } = brief.data;
+  return (
+    <div role="group" aria-label="Shift summary" style={{ display: 'grid', gap: 6, marginBottom: closing ? 12 : 0 }}>
+      <dl className="i-small" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', margin: 0 }}>
+        {metrics.map(({ label, value }) => (
+          <div key={label} style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
+            <dt>{label}</dt><dd className="i-strong i-num" style={{ margin: 0 }}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {station && <span className="i-small">The waiting queue is shared. Acknowledgements do not confirm sales.</span>}
+      {needsReview && <span className="i-small">Check cover with your team. Ending your shift does not transfer work.</span>}
+    </div>
+  );
+}
+
 function Shift({ who, place }) {
   const client = useQueryClient();
   const active = usePaneActive();
@@ -295,6 +327,9 @@ function Shift({ who, place }) {
         {shiftsQ.isError && !unsure && (
           <Failed inline testId="my-shift-old" title="This could not be refreshed, so it may be out of date." onRetry={() => shiftsQ.refetch()} />
         )}
+        {active && !unsure && !sending && open && open.id !== ending && !shiftsQ.isError && (
+          <ShiftBrief who={who} shiftId={open.id} />
+        )}
         {unsure && <div><Button style={TALL} busy={shiftsQ.isFetching} onClick={check}>Check my shift</Button></div>}
         {!unsure && open && (
           <div><Button variant="danger" style={TALL} busy={Boolean(sending)} onClick={() => setEnding(open.id)}>{LABEL[sending] || 'End shift'}</Button></div>
@@ -308,6 +343,9 @@ function Shift({ who, place }) {
           {open && Date.parse(open.endTime) > now ? `It is scheduled until ${when(open.endTime, now)}. ` : ''}
           Once it ends you cannot start this shift again.
         </p>
+        {active && !unsure && !sending && open && open.id === ending && (
+          <ShiftBrief who={who} shiftId={open.id} closing />
+        )}
         <div style={{ display: 'flex', gap: 'calc(var(--u) * 2)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <Button style={TALL} onClick={() => setEnding(null)}>Stay on shift</Button>
           <Button variant="danger" style={TALL} onClick={() => { setEnding(null); send('end', open); }}>End shift now</Button>

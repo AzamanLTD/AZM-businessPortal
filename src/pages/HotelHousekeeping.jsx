@@ -5,8 +5,9 @@
  *   - the board is GET .../hotel/housekeeping: { board: { pending, inProgress,
  *     completed, inspected, failed } }, each task with its room (a task in
  *     progress or done also with its employee);
- *   - a task's checklist is `checklistItems`, [{ task, done }]; ticking an item
- *     sends { itemIndex, done }, and the last tick completes the task.
+ *   - an assigned cleaner reviews the versioned checklist locally. Mark done
+ *     submits the ordered checks together with any note. Legacy unversioned
+ *     boards still save each tick and complete the clean on the last one.
  *     Older servers may leave the room off sale, so the page repeats the
  *     room step and keeps "Mark done" while it still shows as being cleaned;
  *   - assigning a housekeeper starts the task (status IN_PROGRESS);
@@ -70,6 +71,27 @@ function matchesTask(answer, task, businessId) {
   return answer?.success === true && businessId && task.id && task.room?.id &&
     saved?.businessProfileId === businessId && saved.id === task.id && saved.roomId === task.room.id;
 }
+
+const validItem = item => typeof item?.task === 'string' && item.task.trim() && typeof item.done === 'boolean';
+
+// Null is the database value for a task without a checklist. A missing field
+// or an invalid list is not permission to bypass the review.
+function checklistMode(task) {
+  const raw = task.checklistItems;
+  if (raw === null || (Array.isArray(raw) && !raw.length)) {
+    return task.checklistVersion === undefined ? 'empty' : 'invalid';
+  }
+  if (!Array.isArray(raw) || !raw.every(validItem)) return 'invalid';
+  // Older boards also carry updatedAt but do not honour a checklistReview.
+  if (task.checklistVersion === undefined) return 'legacy';
+  if (task.checklistVersion !== task.updatedAt) return 'invalid';
+  if (!task.roomId || task.roomId !== task.room?.id || typeof task.updatedAt !== 'string'
+    || !Number.isFinite(Date.parse(task.updatedAt)) || new Date(task.updatedAt).toISOString() !== task.updatedAt) return 'invalid';
+  return 'review';
+}
+
+const matchesReview = (saved, items) => Array.isArray(saved) && saved.length === items.length &&
+  saved.every((entry, i) => validItem(entry) && entry.done && entry.task.trim() === items[i].task.trim());
 
 const unclaimed = task => !task.employeeId && task.userId == null &&
   (task.status === 'PENDING' || (task.status === 'IN_PROGRESS' && task.inspectionPassed === false));
@@ -172,10 +194,13 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
 
   // ── Changes ──────────────────────────────────────────────────────────────
   // A refusal often means the task moved on (taken over, finished), so the board is read again.
-  const complete = async (task, notes) => {
-    const answer = await hotelOpsApi.completeTask(task.id, notes ? { notes } : undefined);
+  const complete = async (task, notes, checklistReview) => {
+    const payload = checklistReview ? { checklistReview, ...(notes && { notes }) } : notes ? { notes } : undefined;
+    const answer = await hotelOpsApi.completeTask(task.id, payload);
     if (!matchesTask(answer, task, businessId) || answer.task.status !== 'COMPLETED' ||
         typeof answer.task.completedAt !== 'string' || !Number.isFinite(Date.parse(answer.task.completedAt)) ||
+        (checklistReview && (!matchesReview(answer.task.checklistItems, checklistReview.items)
+          || !isUser(answer.task.userId, task.userId) || answer.task.employeeId !== task.employeeId)) ||
         (task.status === 'COMPLETED' && answer.task.completedAt !== task.completedAt)) {
       throw new Error('Could not confirm completion. Check the housekeeping board.');
     }
@@ -252,18 +277,40 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
   });
   const completeMutation = useMutation({
     ...SEND_NOW,
-    mutationFn: async ({ task, notes, selfInspect }) => {
-      const expectedCompletedAt = await complete(task, notes);
-      if (!selfInspect) return { inspected: null };
+    retry: false,
+    mutationFn: async ({ task, notes, selfInspect, checklistReview }) => {
+      const board = queryClient.getQueryState(['hotelBoard', businessId, myUserId]);
+      const current = board?.data?.find(t => t.id === task.id);
+      if (!currentBoard.current || board?.status !== 'success' || current !== task ||
+          task.businessProfileId !== businessId || !task.room?.id || task.roomId !== task.room.id) {
+        throw new Error('Refresh the board and check this room again.');
+      }
+      if (task.status !== 'COMPLETED') {
+        const mode = checklistMode(task);
+        if (task.status !== 'IN_PROGRESS' || !isUser(task.userId, myUserId) || mode === 'invalid'
+          || (mode === 'legacy' && !task.checklistItems.every(i => i.done))
+          || (mode === 'review' && (!checklistReview || checklistReview.version !== task.checklistVersion
+            || checklistReview.roomId !== task.roomId || !matchesReview(checklistReview.items, task.checklistItems)))) {
+          throw new Error('Review every item on the current checklist first.');
+        }
+      }
+      const expectedCompletedAt = await complete(task, notes, checklistReview);
+      if (!selfInspect || !currentBoard.current) return { inspected: null };
       try { await inspect({ task, passed: true, notes: 'Self-inspected', expectedCompletedAt }); return { inspected: true }; }
       catch (error) { return { inspected: false, error }; }
     },
-    onSuccess: (outcome) => {
-      refresh();
+    onSuccess: async (outcome) => {
+      await queryClient.invalidateQueries({ queryKey: ['hotelBoard'] });
+      queryClient.invalidateQueries({ queryKey: ['hotelRooms'] });
+      if (!currentBoard.current) return;
       if (outcome.inspected === false) toast.stop('Marked done, but the inspection could not be confirmed', { description: outcome.error?.message || 'Check the housekeeping board.' });
       else toast.go(outcome.inspected ? 'Done and inspected' : 'Marked done, waiting for an inspector');
     },
-    onError: (error) => { toast.stop(error.message || 'The task was not marked done.'); refresh(); },
+    onError: async (error) => {
+      if (currentBoard.current) toast.stop(error.message || 'The task was not marked done.');
+      await queryClient.invalidateQueries({ queryKey: ['hotelBoard'] });
+      queryClient.invalidateQueries({ queryKey: ['hotelRooms'] });
+    },
   });
   const inspectMutation = useMutation({
     ...SEND_NOW,
@@ -402,7 +449,7 @@ function assigneeName(task, employees, myUserId) {
 
 function TaskCard({ task, now, employees, myUserId, onOpen }) {
   const items = checklistOf(task);
-  const done = items.filter((i) => i.done).length;
+  const done = isSentBack(task) && checklistMode(task) === 'review' ? 0 : items.filter((i) => i.done).length;
   const priority = priorityOf(task.priority);
   const overdue = isOverdue(task, now);
   const open = minutesOpen(task, now);
@@ -453,10 +500,41 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   const [assignee, setAssignee] = useState('');
   const [note, setNote] = useState('');
   const [selfInspect, setSelfInspect] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const revision = task && JSON.stringify([task.id, task.roomId, task.room?.id, task.employeeId,
+    task.userId, task.status, task.updatedAt, task.checklistVersion, task.inspectionPassed, task.checklistItems]);
+  useEffect(() => {
+    if (draft && draft.revision !== revision) {
+      setDraft(null);
+      setSelfInspect(false);
+      if (task?.status === 'IN_PROGRESS') toast.stop('The task changed. Review the current checklist again.');
+    }
+  }, [draft, revision, task?.status]);
   useEffect(() => { setAssignee(''); setNote(''); setSelfInspect(false); }, [task?.id, task?.completedAt, task?.employeeId, task?.userId, task?.status]);
 
   if (!task) return <Dialog open={false} onClose={onClose} />;
-  const items = checklistOf(task);
+  const mode = checklistMode(task);
+  // Ticks from the failed clean cannot sign off the rework.
+  const saved = mode === 'review' && isSentBack(task)
+    ? checklistOf(task).map(item => ({ ...item, done: false })) : checklistOf(task);
+  const items = draft?.revision === revision ? draft.items : saved;
+  const blocked = mutations.assign.stale || mutations.assign.busy || mutations.tick.isPending || mutations.complete.isPending;
+  const ready = !blocked && mode !== 'invalid' && items.every(i => i.done);
+  const tick = index => {
+    if (blocked || mode === 'invalid') return;
+    if (mode === 'review') {
+      const next = items.map((item, i) => i === index ? { ...item, done: !item.done } : item);
+      setDraft({ revision, items: next });
+    } else mutations.tick.mutate({ task, index, done: !items[index].done });
+  };
+  const finish = () => {
+    if (!ready) return;
+    const checklistReview = mode === 'review' ? {
+      version: task.checklistVersion, roomId: task.roomId,
+      items: items.map(item => ({ task: item.task.trim(), done: item.done })),
+    } : undefined;
+    mutations.complete.mutate({ task, notes: note.trim(), selfInspect: can.inspect && selfInspect, checklistReview });
+  };
   const inProgress = task.status === 'IN_PROGRESS';
   const mine = isUser(task.userId, myUserId);
   const working = inProgress && mine;
@@ -470,9 +548,9 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   // The owner of a small hotel cleans too, with nobody on the staff list.
   const chosen = housekeepers.find(e => e.id === assignee);
   const takeButton = !me && theOwner && unclaimed(task) ? (
-    <Button icon={UserCheck} disabled={mutations.assign.stale} busy={mutations.assign.busy} onClick={() => mutations.assign.start(task, null)}>I will do it</Button>
+    <Button icon={UserCheck} disabled={blocked} busy={mutations.assign.busy} onClick={() => mutations.assign.start(task, null)}>I will do it</Button>
   ) : me && !working && (
-    <Button variant={can.employees ? undefined : 'primary'} icon={UserCheck} disabled={mutations.assign.stale} busy={mutations.assign.busy}
+    <Button variant={can.employees ? undefined : 'primary'} icon={UserCheck} disabled={blocked} busy={mutations.assign.busy}
       onClick={() => mutations.assign.start(task, { id: me.id, userId: myUserId })}>
       {inProgress && !unclaimed(task) ? 'Take it over' : 'Take it and start'}
     </Button>
@@ -510,7 +588,13 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
             <span className="i-h3">Checklist</span>
             <span className="i-small">{items.filter((i) => i.done).length} of {items.length} done</span>
           </div>
-          {items.length === 0 ? (
+          {working && mode === 'review' && <p className="i-small" role="status">
+            {sentBack ? 'Check every item again' : 'Check every item'}, then select Mark done to save. Closing this task discards unsaved checks.
+          </p>}
+          {working && mode === 'legacy' && <p className="i-small">The last check finishes the task immediately.</p>}
+          {mode === 'invalid' && working ? (
+            <p className="i-small" role="alert">This checklist could not be verified. Refresh the board before finishing.</p>
+          ) : items.length === 0 ? (
             <p className="i-small">This task has no checklist.</p>
           ) : (
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 2, maxHeight: 220, overflowY: 'auto' }}>
@@ -526,9 +610,9 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
                   <li key={`${index}-${item.task}`}>
                     {working ? (
                       <button
-                        type="button" aria-pressed={item.done} disabled={mutations.tick.isPending}
-                        onClick={() => mutations.tick.mutate({ task, index, done: !item.done })}
-                        style={{ ...row, background: 'none', border: 0, cursor: 'pointer' }}
+                        type="button" aria-pressed={item.done} disabled={blocked}
+                        onClick={() => tick(index)}
+                        style={{ ...row, minHeight: 48, background: 'none', border: 0, cursor: 'pointer' }}
                       >
                         {content}
                       </button>
@@ -581,7 +665,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
                     <Select value={assignee} onChange={(e) => setAssignee(e.target.value)}
                       options={[{ value: '', label: employeesQuery.isLoading ? 'Loading the team…' : 'Choose a housekeeper' }, ...housekeepers.map((h) => ({ value: h.id, label: employeeName(h) }))]} />
                   </div>
-                  <Button variant="primary" icon={UserCheck} disabled={!chosen || mutations.assign.stale} busy={mutations.assign.busy}
+                  <Button variant="primary" icon={UserCheck} disabled={!chosen || blocked} busy={mutations.assign.busy}
                     onClick={() => mutations.assign.start(task, chosen)}>
                     {inProgress ? 'Reassign' : 'Assign and start'}
                   </Button>
@@ -601,15 +685,15 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
 
         {working && (
           <section style={{ display: 'grid', gap: 10 }}>
-            <Textarea label="Note for the inspector (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Textarea label="Note for the inspector (optional)" disabled={mutations.complete.isPending} value={note} onChange={(e) => setNote(e.target.value)} />
             {can.inspect && (
               <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text)' }}>
-                <Switch checked={selfInspect} onChange={setSelfInspect} /> Complete and inspect it myself
+                <Switch disabled={blocked} checked={selfInspect} onChange={setSelfInspect} /> Complete and inspect it myself
               </label>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Button variant="primary" busy={mutations.complete.isPending}
-                onClick={() => mutations.complete.mutate({ task, notes: note.trim(), selfInspect: can.inspect && selfInspect })}>
+              <Button variant="primary" busy={mutations.complete.isPending} disabled={!ready}
+                onClick={finish}>
                 Mark done
               </Button>
             </div>

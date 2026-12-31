@@ -7,6 +7,13 @@ import { getSocket } from '@/lib/socket';
 import { workplaceRequest } from '@/lib/workplaceRequest';
 
 const NOUN = { ROOM: 'room task', STOCK: 'stock count', TABLE: 'table' };
+// A review is a request to check cover. It confers no right to decide an offer.
+// Only show the server's known reasons, never a private explanation or a role.
+const reviewReasons = {
+  DECLINED: 'Declined',
+  EXPIRED: 'Expired',
+  SHIFT_UNAVAILABLE: 'Shift ended or eligibility changed',
+};
 const outcomes = {
   ACCEPT: ['ACCEPTED', 'Handover accepted.'],
   DECLINE: ['DECLINED', 'Handover declined.'],
@@ -62,7 +69,7 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
       const answer = await workplaceRequest(request, businessId)(endpoint);
       if (!alive.current || revision.current !== version) return;
       if (answer?.success !== true || !Array.isArray(answer.offers) || !Array.isArray(answer.eligible)
-        || !Array.isArray(answer.review ?? [])) throw new Error('Incomplete handover list');
+        || (answer.review !== undefined && !Array.isArray(answer.review))) throw new Error('Incomplete handover list');
       // If a colleague resolved a request, reload the parent board as well.
       // Disappearance alone is not evidence that the transfer was accepted.
       const disappeared = previousOffers.current.some(id => !answer.offers.some(o => o?.id === id));
@@ -120,7 +127,8 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
   const live = offer => Date.parse(offer.expiresAt) > Date.now();
   const offers = (data?.offers || []).filter(o => usable(o) && validId(o.id) && validPeer(o.peer)
     && ['IN', 'OUT'].includes(o.direction) && live(o));
-  const review = (data?.review || []).filter(usable).map(label);
+  const review = (data?.review || []).filter(usable);
+  const missingReview = review.length !== (data?.review?.length ?? 0);
   const jobs = (data?.eligible || []).filter(row => usable(row) && Array.isArray(row.peers)
     && !offers.some(o => job(o) === job(row))).map(row => ({
     ...row, peers: row.peers.filter(p => validPeer(p) && String(p.id) !== String(userId)),
@@ -171,7 +179,15 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
         <div style={{ display: 'grid', gap: 8, overflowWrap: 'anywhere' }}>
           {pending && <span role="status">{pending === 'write' ? 'Waiting for confirmation…' : 'Checking handovers…'}</span>}
           {notice && <span role="status">{notice}</span>}
-          {review.length > 0 && <span>Review cover for {review.join(', ')}.</span>}
+          {review.map(row => (
+            <div key={job(row)} style={rowStyle}>
+              <span>Review cover for {label(row)}.</span>
+              {typeof row.reason === 'string' && Object.hasOwn(reviewReasons, row.reason) && (
+                <span className="i-small" style={{ color: 'var(--hold)' }}>{reviewReasons[row.reason]}</span>
+              )}
+            </div>
+          ))}
+          {missingReview && <span role="status">Some cover details are unavailable. Refresh to check the assignment.</span>}
           {offers.map(o => (
             <div key={o.id} style={rowStyle}>
               <span>{o.direction === 'IN'
@@ -197,7 +213,7 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
               )))}
             </>}
           </div>}
-          {!pending && data && !notice && !jobs.length && !review.length && !offers.length && <span>No handovers waiting.</span>}
+          {!pending && data && !notice && !jobs.length && !missingReview && !review.length && !offers.length && <span>No handovers waiting.</span>}
         </div>
       </CardBody>
     </Card>
