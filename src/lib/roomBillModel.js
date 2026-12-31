@@ -7,9 +7,9 @@
 //   { reservationId, reservationStatus, room, label, tabId, status, settled,
 //     paymentMethod, host, companions, items: [{ id, name, quantity,
 //     unitPriceGhs, lineTotalGhs, addedAt, orderedBy, postedByHotel }],
-//     totals: { subtotalGhs, taxTotalGhs, totalGhs } | null, enabled }
-// status: NONE (no bill yet), OPEN, FINALIZED (brought), CLOSED (paid in the
-// app), PAID (paid in cash at the desk).
+//     totals: { subtotalGhs, taxTotalGhs, totalGhs } | null, enabled, canFinalizeInApp }
+// status: NONE (no bill yet), OPEN, FINALIZED (brought), CLOSED or PAID
+// (settled). PAID may be direct payment to the hotel or cash at the desk.
 //
 // Money stays in the server's exact cedi strings; nothing is added up here.
 // =============================================================================
@@ -33,7 +33,7 @@ export function readRoomBill(answer) {
     status: b.status,
     tabId: b.tabId || null,
     label: b.label || 'Room',
-    settled: b.settled === true,
+    settled: answer.success === true && b.settled === true && ['PAID', 'CLOSED'].includes(b.status),
     paymentMethod: b.paymentMethod || null,
     host: b.host || null,
     companions: Array.isArray(b.companions) ? b.companions.filter(Boolean) : [],
@@ -57,8 +57,8 @@ export function readRoomBill(answer) {
 export const ROOM_BILL_STATUS = {
   NONE: { label: 'No bill yet', tone: 'neutral' },
   OPEN: { label: 'Open', tone: 'hold' },
-  FINALIZED: { label: 'Brought: waiting for the guests to pay', tone: 'hold' },
-  CLOSED: { label: 'Paid in the app', tone: 'go' },
+  FINALIZED: { label: 'Brought · settlement pending', tone: 'hold' },
+  CLOSED: { label: 'Settled', tone: 'go' },
   PAID: { label: 'Paid in cash', tone: 'go' },
 };
 export const billStatus = (status) => ROOM_BILL_STATUS[status] || { label: String(status || 'Unknown'), tone: 'neutral' };

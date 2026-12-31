@@ -533,11 +533,95 @@ describe('room bill', () => {
     expect(toast.go).toHaveBeenCalledWith('Charged to the room');
 
     fireEvent.click(screen.getByRole('button', { name: 'Bring the bill' }));
-    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('The bill is brought: the guests can pay it in the app'));
-    expect(screen.getByText(/Brought: waiting for the guests to pay/)).toBeTruthy();
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Bill brought. Settlement is still pending.'));
+    expect(asked('POST', /\/finalize$/)).toHaveLength(1);
+    expect(asked('POST', /\/finalize$/)[0].body).toEqual({
+      expectedRoomId: posted.body.expectedRoomId, expectedTabId: 'tab-room-205',
+      expectedItemIds: expect.arrayContaining(['rb-1', 'rb-2', 'rb-3']), expectedTotalGhs: '7776.00',
+    });
+    expect(asked('POST', /\/finalize$/)[0].body.expectedItemIds).toHaveLength(4);
+    expect(screen.getByText('Brought · settlement pending')).toBeTruthy();
+    expect(screen.getByText(/The guest pays the hotel directly/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Check room payment' }).getAttribute('href')).toBe('/payments/table/tab-room-205');
+    expect(screen.getByTestId('room-bill-dialog').textContent).not.toMatch(/in the app|in the Azaman app/i);
     // Brought: no more charges, no cash at the desk
     expect(screen.queryByRole('button', { name: 'Charge to the room' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Paid in cash' })).toBeNull();
+  });
+
+  async function deskBill(change, query = '') {
+    let reads = 0;
+    mount(<HotelFrontDesk />, startServer(query, async (req, next) => {
+      const response = await next();
+      if (!req.path.endsWith('/bill') && !req.path.endsWith('/finalize')) return response;
+      const answer = await response.json();
+      if (req.path.endsWith('/bill')) reads += 1;
+      change(answer.data, reads, req.method);
+      return Response.json(answer);
+    }));
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByTestId('room-bill-open'));
+    await screen.findByTestId('room-bill-lines');
+  }
+
+  it('keeps a disabled folio readable without offering charges, cash or a final bill', async () => {
+    await deskBill(() => {}, 'folio-off');
+    expect(screen.getByText(/Room bills are switched off/)).toBeTruthy();
+    expect(screen.queryByTestId('room-bill-actions')).toBeNull();
+    expect(screen.queryByText(/record cash|bring the bill/i)).toBeNull();
+  });
+
+  it('keeps cash available for a walk-in without stranding the guest on a final bill', async () => {
+    await deskBill((bill) => { bill.host = null; });
+    expect(screen.queryByRole('button', { name: 'Bring the bill' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Paid in cash' }).disabled).toBe(false);
+    expect(screen.getByText(/no linked account/)).toBeTruthy();
+  });
+
+  it.each(['host', 'disabled', 'tab', 'line', 'merchant'])('checks changed %s before bringing a bill', async (change) => {
+    await deskBill((bill, reads) => {
+      if (reads < 2) return;
+      if (change === 'host') bill.host.id += 1;
+      if (change === 'disabled') bill.enabled = false;
+      if (change === 'tab') bill.tabId = 'other';
+      if (change === 'line') bill.items[0].id = 'other';
+      if (change === 'merchant') bill.businessProfileId = 'other';
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Bring the bill' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/stay or bill changed/i)));
+    expect(asked('POST', /\/finalize$/)).toHaveLength(0);
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
+  it.each(['write', 'read'])('does not announce a final bill after an inconsistent %s', async (step) => {
+    await deskBill((bill, reads, method) => {
+      if (step === 'write' && method === 'POST') bill.tabId = 'another';
+      if (step === 'read' && reads >= 3) bill.businessProfileId = 'another';
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Bring the bill' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/could not be confirmed/)));
+    expect(asked('POST', /\/finalize$/)).toHaveLength(1);
+    expect(toast.go).not.toHaveBeenCalled();
+    if (step === 'read') expect(screen.queryByRole('link', { name: 'Check room payment' })).toBeNull();
+  });
+
+  it('a direct payment is settled without calling it cash or an app payment', async () => {
+    await deskBill((bill) => Object.assign(bill, { settled: true, status: 'PAID', paymentMethod: 'MOMO' }));
+    expect(screen.getByText('Settled')).toBeTruthy();
+    expect(screen.getByTestId('room-bill-dialog').textContent).not.toMatch(/cash|in the app|in the Azaman app/i);
+  });
+
+  it('does not promote an inconsistent paid status to settlement', async () => {
+    await deskBill((bill) => Object.assign(bill, { settled: false, status: 'PAID', paymentMethod: 'CASH' }));
+    expect(screen.getByText('Check payment')).toBeTruthy();
+    expect(screen.getByTestId('room-bill-total').textContent).toMatch(/^Total/);
+    expect(screen.getByTestId('room-bill-dialog').textContent).not.toMatch(/Paid in cash/);
+  });
+
+  it('does not link a view-only clerk to payment decisions on a final bill', async () => {
+    await deskBill((bill) => { bill.status = 'FINALIZED'; }, 'as=staff&rights=hotel.front_desk.manage,hotel.folio.view');
+    expect(screen.getByText('Brought · settlement pending')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Check room payment' })).toBeNull();
   });
 
   it('charges an open restaurant table to the room', async () => {

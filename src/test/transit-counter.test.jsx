@@ -113,7 +113,7 @@ describe('the Ride counter', () => {
     expect(screen.getByRole('button', { name: /Seat 1A: chosen/ })).toHaveAttribute('aria-pressed', 'true');
     // Sold and held seats cannot be picked.
     expect(screen.getByTitle(/Seat 1B: sold/).tagName).not.toBe('BUTTON');
-    expect(screen.getByTitle(/Seat 2B: held/).tagName).not.toBe('BUTTON');
+    expect(screen.getByTitle('Seat 2B: held temporarily').tagName).not.toBe('BUTTON');
 
     fireEvent.click(screen.getByRole('button', { name: /Sell for GH₵ 60\.00 cash/ }));
     // Asked first: nothing is sent until the agent says the cash is in hand.

@@ -494,7 +494,7 @@ export function roomBillApiFor(businessId) {
     open: (id, roomId) => post(id, 'open', { roomId }),
     charge: (id, body, key) => post(id, 'charges/reviewed', body, { 'Idempotency-Key': key }),
     chargeTable: (id, tabId) => post(id, 'charge-table', { tabId }),
-    finalize: (id) => post(id, 'finalize', {}),
+    finalize: (id, review) => post(id, 'finalize', review),
     settleCash: (id, body) => post(id, 'settle-cash', body),
   };
 }

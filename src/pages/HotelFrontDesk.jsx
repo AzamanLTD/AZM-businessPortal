@@ -179,7 +179,7 @@ function Desk({ scope, businessId, can, resolving, isAdminView }) {
       // in elsewhere, cancelled, no longer found) is read again.
       if (error?.code === 'QR_CHECKIN_REQUIRED') {
         setQrOnly((prev) => new Set(prev).add(stay.id));
-        toast.stop("This stay is paid in the app: check the guest in by their QR or an ID check.");
+        toast.stop('Check the guest in by their QR or an ID check.');
         return;
       }
       toast.stop(error.message || 'The check-in was refused.');
@@ -194,7 +194,7 @@ function Desk({ scope, businessId, can, resolving, isAdminView }) {
       // The server holds checkout while the room bill is unpaid: say so and
       // open the bill, so the desk can bring it or take cash.
       if (isRoomBillOpen(error)) {
-        toast.stop('The room bill is not paid yet. Bring the bill for the app, or take cash, then check out.');
+        toast.stop('The room bill is not paid yet. Check the current bill and confirm settlement before checkout.');
         setLeaving(null);
         if (can.folio.view) setBillFor(stay);
         return;
@@ -401,7 +401,7 @@ function StayMoney({ stay }) {
 }
 
 function ArrivalRow({ stay, late, can, adminView, busy, checkingIn, qrOnly, onCheckIn }) {
-  const paid = isPaidInApp(stay) || qrOnly;
+  const needsQr = isPaidInApp(stay) || qrOnly;
   const pending = stay.status === 'PENDING';
   const readiness = stay.room && roomStatus(stay.room.status);
   return (
@@ -413,7 +413,7 @@ function ArrivalRow({ stay, late, can, adminView, busy, checkingIn, qrOnly, onCh
       </div>
       <div style={TAGS}>
         {readiness && <Tag tone={readiness.tone}>Room now: {stay.room.status ? readiness.label : '\u2014'}</Tag>}
-        {paid && <Tag tone="go">Paid in the app</Tag>}
+        {isPaidInApp(stay) && <Tag tone="go">Stay paid</Tag>}
         {pending && <Tag tone="hold">Awaiting confirmation</Tag>}
         {isDayStay(stay) && <Tag tone="cool">Day</Tag>}
         {late && <Tag tone="hold">Expected earlier</Tag>}
@@ -425,7 +425,7 @@ function ArrivalRow({ stay, late, can, adminView, busy, checkingIn, qrOnly, onCh
           <span className="i-small">Confirm this booking on Reservations before check-in.</span>
         ) : stay.room?.status && stay.room.status !== 'AVAILABLE' ? (
           <span className="i-small">Check-in opens when this room is available.</span>
-        ) : paid ? (
+        ) : needsQr ? (
           <Link to="/checkin" className="i-btn i-btn--sm">Check in by QR or ID</Link>
         ) : (
           <Button size="sm" icon={LogIn} busy={checkingIn} disabled={!can.act || busy} onClick={() => onCheckIn(stay)}
@@ -449,7 +449,7 @@ function HouseRow({ stay, can, adminView, onCheckOut, onMove, onBill, due = fals
         <div className="i-row__meta">{stayLine(stay)}{stay.checkedInAt ? ` · in since ${whenLabel(stay.checkedInAt)}` : ' · arrival time not recorded'}</div>
       </div>
       <div style={TAGS}>
-        {isPaidInApp(stay) && <Tag tone="go">Paid in the app</Tag>}
+        {isPaidInApp(stay) && <Tag tone="go">Stay paid</Tag>}
         {isDayStay(stay) && <Tag tone="cool">Day</Tag>}
         {overdue && <Tag tone="stop">Late to leave</Tag>}
         <StayMoney stay={stay} />
@@ -848,7 +848,7 @@ function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
             <dt>Stay price</dt><dd className="i-num">{fmtGhs(stay.amountGhs)}</dd>
             {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num">{fmtGhs(stay.depositGhs)}</dd></>)}
             <dt>Payment</dt>
-            <dd>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
+            <dd>{isPaidInApp(stay) ? 'Stay paid. Check room charges separately.' : 'Check the payment record and settle any balance at the desk.'}</dd>
           </dl>
           <p className="i-small">
             Checking out closes the stay, marks the room as needing cleaning and gives housekeeping a checkout clean.

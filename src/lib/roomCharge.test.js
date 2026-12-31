@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chargeBody, readRoomBill } from './roomBillModel';
-import { chargeReview, submitRoomCharge } from './roomCharge';
+import { bringRoomBill, chargeReview, submitRoomCharge } from './roomCharge';
 
 const stay = { id: 'stay', room: { id: '205' }, status: 'CHECKED_IN' };
 const line = { id: 'first', name: 'Dinner', quantity: 1, unitPriceGhs: '20.00', lineTotalGhs: '20.00', postedByHotel: true };
@@ -13,6 +13,37 @@ const response = (changes = {}) => ({ success: true, data: {
   tabId: 'tab', items: [line], totals: prior, ...changes,
 } });
 const receipt = { reservationId: 'stay', roomId: '205', tabId: 'tab', itemId: 'added' };
+
+describe('bringing the reviewed bill for direct payment', () => {
+  const host = { id: 71 };
+  const open = response({ host });
+  const review = chargeReview(readRoomBill(open), stay, 'hotel');
+  const full = response({ host, status: 'FINALIZED' });
+  const compact = response({ host, status: 'FINALIZED', businessProfileId: undefined, reviewedCharges: undefined, reviewedCash: undefined });
+  const act = (api, allowed = () => true) => bringRoomBill({ api, allowed, stay, businessId: 'hotel', hostId: host.id, review });
+
+  it('checks a compact response against a new full read of this merchant and room', async () => {
+    const api = { get: vi.fn().mockResolvedValueOnce(open).mockResolvedValue(full), finalize: vi.fn().mockResolvedValue(compact) };
+    expect(await act(api)).toBe(full);
+    expect(api.finalize).toHaveBeenCalledWith(stay.id, review);
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('cannot proceed after the clerk loses access during the pre-check', async () => {
+    let active = true;
+    const api = { get: async () => { active = false; return open; }, finalize: vi.fn() };
+    await expect(act(api, () => active)).rejects.toThrow(/changed/);
+    expect(api.finalize).not.toHaveBeenCalled();
+  });
+
+  it('cannot announce completion after leaving the desk during the write', async () => {
+    let active = true;
+    const api = { get: vi.fn().mockResolvedValue(open), finalize: async () => { active = false; return compact; } };
+    await expect(act(api, () => active)).rejects.toThrow(/could not be confirmed/);
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+});
+
 function scenario() {
   const api = {
     get: vi.fn().mockResolvedValueOnce(response()).mockResolvedValue(response({ items: [extra, line], totals: after })),

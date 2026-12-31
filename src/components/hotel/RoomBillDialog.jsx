@@ -7,23 +7,25 @@
  *   • charges a restaurant table to the room (hotel.folio.post, and the
  *     tables list needs restaurant.dinein.manage): its lines move onto the
  *     room bill and the table's tab closes;
- *   • brings the bill (hotel.folio.settle): the guests then pay it in the
- *     app, together or split;
+ *   • brings the bill (hotel.folio.settle) for a linked guest who pays
+ *     the hotel directly;
  *   • settles it in cash at the desk (hotel.folio.settle), before it is
- *     brought for the app.
+ *     brought.
  * Checkout waits until the bill is paid; the server refuses it otherwise.
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, Plus, ReceiptText, Utensils } from '@/components/icons';
 
 import { Button, Dialog, Failed, Input, Select, Skel, Tag } from '@/components/instrument';
 import { marketplaceApi, roomBillApiFor } from '@/lib/marketplaceApi';
-import { canOpenRoomBill, chargeReview, submitRoomCharge } from '@/lib/roomCharge';
+import { bringRoomBill, canOpenRoomBill, chargeReview, submitRoomCharge } from '@/lib/roomCharge';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { openTabsFrom } from '@/lib/counterModel';
 import { Cedi } from '@/lib/CediRate';
+import { paymentPath } from '@/lib/directPayments';
 import { toast } from '@/lib/toast';
 import {
   billStatus, cashBody, cashReview, matchesCashReview, chargeBody, lineSource, readRoomBill, tableTabLabel, tablesToCharge,
@@ -64,17 +66,28 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
     enabled: open && can.view,
   });
   const bill = billQuery.data;
+  const maySettle = Boolean(open && can.view && can.settle && bill?.enabled);
+  const settlement = useRef(null);
+  useLayoutEffect(() => {
+    settlement.current = maySettle ? { context, bill } : null;
+    return () => { settlement.current = null; };
+  }, [maySettle, context, bill]);
+  const activeDesk = () => settlement.current?.context === context;
+  const hostId = bill?.host?.id;
+  const canBring = (terms) => activeDesk() && hostId && settlement.current.bill.host?.id === hostId
+    && Boolean(chargeReview(settlement.current.bill, stay, businessId))
+    && matchesCashReview(terms, settlement.current.bill, stay);
 
   const tablesQuery = useQuery({
     ...ASK_NOW,
     queryKey: ['roomBillTables', scope],
     queryFn: async () => tablesToCharge(openTabsFrom(await marketplaceApi.getOpenTabs())),
-    enabled: open && mode === 'table',
+    enabled: open && can.view && can.post && bill?.enabled === true && mode === 'table',
     retry: false,
   });
 
   const reset = () => { setReview(null); setMode(null); setCharge({ name: '', amount: '', quantity: '1' }); setTableId(''); setCash(''); setUnconfirmed(null); };
-  const close = () => { access.current = null; reset(); onClose(); };
+  const close = () => { access.current = null; settlement.current = null; reset(); onClose(); };
   const changed = (answer, message) => {
     const next = readRoomBill(answer);
     if (next) queryClient.setQueryData(key, next);
@@ -126,19 +139,41 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
   const tableMut = useMutation({
     ...SEND_NOW,
     mutationFn: () => roomBillApi.chargeTable(stay.id, tableId),
-    onSuccess: (a) => { queryClient.invalidateQueries({ queryKey: ['roomBillTables'] }); changed(a, 'The table is charged to the room'); },
+    onSuccess: (a) => {
+      queryClient.invalidateQueries({ queryKey: ['roomBillTables'] });
+      if (!allowed()) return;
+      changed(a, 'The table is charged to the room');
+      // This write returns a compact view. Read the scoped bill for settlement.
+      refreshBill();
+    },
     onError: refused('The table could not be charged to the room.'),
   });
   const finalizeMut = useMutation({
     ...SEND_NOW,
-    mutationFn: () => roomBillApi.finalize(stay.id),
-    onSuccess: (a) => changed(a, 'The bill is brought: the guests can pay it in the app'),
-    onError: refused('The bill could not be brought.'),
+    retry: false,
+    mutationFn: (terms) => bringRoomBill({
+      api: roomBillApi, stay, businessId, review: terms, hostId, allowed: () => canBring(terms),
+    }),
+    onSuccess: (answer, terms) => {
+      if (canBring(terms)) changed(answer, 'Bill brought. Settlement is still pending.');
+      else refreshBill();
+    },
+    onError: (error) => {
+      if (!activeDesk()) return;
+      toast.stop(error.message || 'Check the current room bill before continuing.');
+      refreshBill();
+    },
   });
   const cashMut = useMutation({
     ...SEND_NOW,
-    mutationFn: (body) => roomBillApi.settleCash(stay.id, body),
+    retry: false,
+    mutationFn: (body) => {
+      if (!activeDesk() || !matchesCashReview(review, settlement.current.bill, stay)
+          || !chargeReview(settlement.current.bill, stay, businessId)) throw new Error('Check the bill again before taking cash.');
+      return roomBillApi.settleCash(stay.id, body);
+    },
     onSuccess: (a, submitted) => {
+      if (!activeDesk()) return;
       const receipt = readRoomBill(a);
       const { cashReceived, idempotencyKey, ...expected } = submitted;
       const record = a?.data?.cashRecord;
@@ -162,6 +197,7 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
       changed(a, `Paid in cash.${change}`);
     },
     onError: (e) => {
+      if (!activeDesk()) return;
       toast.stop(e?.message || 'Check the room bill before trying again.');
       reset();
       queryClient.invalidateQueries({ queryKey: key });
@@ -185,19 +221,24 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
   const cashCheck = useMemo(
     () => {
       if (mode !== 'cash') return null;
-      if (!can.settle || bill?.status !== 'OPEN' || bill.settled || !matchesCashReview(review, bill, stay)) {
+      if (!maySettle || !sameReview || !matchesCashReview(review, bill, stay)) {
         return { error: 'Check the guest, room and charges again before taking cash.' };
       }
       if (!cash.trim()) return null;
       const check = cashBody({ cash, totalGhs: bill.totalGhs, key: cashKey.current });
       return check.body ? { body: { ...check.body, ...review } } : check;
     },
-    [mode, cash, bill, review, stay, can.settle],
+    [mode, cash, bill, review, stay, maySettle, sameReview],
   );
 
   const isOpen = bill?.status === 'OPEN';
   const hasLines = (bill?.lines.length || 0) > 0;
-  const status = bill ? billStatus(bill.status) : null;
+  const status = bill && ['PAID', 'CLOSED'].includes(bill.status) && !bill.settled
+    ? { tone: 'hold', label: 'Check payment' }
+    : bill && billStatus(bill.status === 'PAID' && bill.paymentMethod !== 'CASH' ? 'CLOSED' : bill.status);
+  const canCheckPayment = maySettle && hostId && bill.status === 'FINALIZED' && bill.reviewedCharges
+    && bill.businessProfileId === businessId && stay.status === 'CHECKED_IN' && cashReview(bill, stay);
+  const locked = billQuery.isError || billQuery.isFetching || finalizeMut.isPending;
   const people = bill ? [bill.host, ...bill.companions].filter(Boolean).map((p) => p.username).filter(Boolean) : [];
 
   return (
@@ -212,7 +253,7 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
             <Failed title="The room bill did not load" body={billQuery.error?.message} onRetry={() => billQuery.refetch()} />
           ) : (
             <>
-              <OutOfDate query={billQuery} subject="The room bill">{can.settle && isOpen && hasLines && 'Refresh before bringing the bill or taking cash.'}</OutOfDate>
+              <OutOfDate query={billQuery} subject="The room bill">{maySettle && isOpen && hasLines && 'Refresh before settling the bill.'}</OutOfDate>
               <div style={ROW}>
                 <span className="i-text">
                   <strong className="i-strong">{guestName || 'The guest'}</strong>
@@ -220,8 +261,8 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
                 </span>
                 <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag>
               </div>
-              {!bill.enabled && bill.status === 'NONE' && (
-                <p className="i-small">Room bills are switched off for now: nothing can be charged to a room.</p>
+              {!bill.enabled && (
+                <p className="i-small">Room bills are switched off for now. This record is read-only.</p>
               )}
               {bill.status === 'NONE' && bill.enabled && (
                 <p className="i-small">No bill yet. It opens with the first charge or room-service order.</p>
@@ -253,7 +294,7 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
                 </div>
               )}
 
-              {mode === 'charge' && can.post && (
+              {bill.enabled && mode === 'charge' && can.post && (
                 <form onSubmit={postCharge} style={COL} data-testid="room-bill-charge-form">
                   <Input label="Charge for" placeholder="e.g. Minibar, laundry" maxLength={200} disabled={Boolean(unconfirmed) || chargeMut.isPending} value={charge.name} onChange={(e) => setCharge((c) => ({ ...c, name: e.target.value }))} />
                   <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12 }}>
@@ -270,7 +311,7 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
                 </form>
               )}
 
-              {mode === 'table' && (
+              {bill.enabled && can.post && mode === 'table' && (
                 <form onSubmit={(e) => { e.preventDefault(); if (tableId && !tablesQuery.isError && !billQuery.isError) tableMut.mutate(); }} style={COL} data-testid="room-bill-table-form">
                   {tablesQuery.isLoading ? <Skel h={40} /> : tablesQuery.isError ? (
                     tablesQuery.error?.requiredPermission
@@ -290,7 +331,7 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
                 </form>
               )}
 
-              {mode === 'cash' && (
+              {maySettle && mode === 'cash' && (
                 <form onSubmit={(e) => { e.preventDefault(); if (cashCheck?.body && !cashMut.isPending && !billQuery.isError && !billQuery.isFetching) cashMut.mutate(cashCheck.body); }} style={COL} data-testid="room-bill-cash-form">
                   <Input label="Cash received (GH₵)" inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value)}
                     hint={cashCheck?.error || 'The change is worked out by Azaman.'} aria-invalid={Boolean(cashCheck?.error)} />
@@ -301,29 +342,39 @@ export default function RoomBillDialog({ businessId, scope, stay, can, onClose, 
                 </form>
               )}
 
-              {mode === null && (
+              {bill.enabled && mode === null && (
                 <div style={ACTIONS} data-testid="room-bill-actions">
                   {can.post && bill.enabled && (isOpen || bill.status === 'NONE') && (
                     <>
                       {mayOpen ? <Button size="sm" icon={Plus} busy={openMut.isPending} disabled={billQuery.isFetching || billQuery.isError} onClick={() => openMut.mutate()}>Open room bill</Button>
-                        : <Button size="sm" icon={Plus} disabled={!freshReview || billQuery.isError || billQuery.isFetching} onClick={() => { setReview(freshReview); setMode('charge'); }}>Charge to the room</Button>}
-                      <Button size="sm" variant="ghost" icon={Utensils} disabled={openMut.isPending} onClick={() => setMode('table')}>Charge a table</Button>
+                        : <Button size="sm" icon={Plus} disabled={!freshReview || locked} onClick={() => { setReview(freshReview); setMode('charge'); }}>Charge to the room</Button>}
+                      <Button size="sm" variant="ghost" icon={Utensils} disabled={openMut.isPending || locked} onClick={() => setMode('table')}>Charge a table</Button>
                       {!mayOpen && !freshReview && <p className="i-small">Check the room and current bill before adding a charge.</p>}
                     </>
                   )}
-                  {can.settle && isOpen && hasLines && (
+                  {maySettle && isOpen && hasLines && (
                     <>
-                      <Button size="sm" variant="primary" icon={ReceiptText} busy={finalizeMut.isPending} disabled={billQuery.isError} onClick={() => finalizeMut.mutate()}>Bring the bill</Button>
-                      <Button size="sm" variant="ghost" icon={Banknote} disabled={billQuery.isError} onClick={() => { setReview(cashReview(bill, stay)); setMode('cash'); }}>Paid in cash</Button>
+                      {Boolean(hostId) && freshReview && (
+                        <Button size="sm" variant="primary" icon={ReceiptText} busy={finalizeMut.isPending} disabled={locked} onClick={() => finalizeMut.mutate(freshReview)}>Bring the bill</Button>
+                      )}
+                      <Button size="sm" variant="ghost" icon={Banknote} disabled={!freshReview || locked} onClick={() => { setReview(cashReview(bill, stay)); setMode('cash'); }}>Paid in cash</Button>
                     </>
                   )}
                 </div>
               )}
               {bill.status === 'FINALIZED' && (
-                <p className="i-small">The guests pay it in the Azaman app, together or split. Checkout waits until it is paid.</p>
+                <p className="i-small">
+                  The guest pays the hotel directly. The desk must confirm receipt before checkout.
+                  {canCheckPayment && !locked && <> <Link to={paymentPath('TABLE', bill.tabId)}>Check room payment</Link></>}
+                </p>
               )}
-              {isOpen && hasLines && (
-                <p className="i-small">Checkout waits until the bill is paid: bring it for the app, or take cash.</p>
+              {bill.enabled && isOpen && hasLines && (
+                <p className="i-small">
+                  {maySettle && freshReview && (hostId
+                    ? 'Bring the bill for direct payment to the hotel, or record cash after collecting it at the desk. '
+                    : 'This guest has no linked account. Record cash after collecting it at the desk. ')}
+                  Checkout waits until the bill is settled.
+                </p>
               )}
             </>
           )}
