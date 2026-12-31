@@ -50,8 +50,17 @@ function art(value) {
   return out;
 }
 
+// StoreSections.read rejects a published section with any unknown key.
+// Do not paint a cleaned-up substitute in the app frame. An unset editor
+// property is absent from the JSON that would be published.
+const sectionScalars = 'version flow price paper accent iconFill calories frame';
+const sectionKeys = new Set([...sectionScalars.split(' '), 'blocks', 'forms', 'categoryArt']);
+
 function sectionDraft(value) {
-  const out = designFields(value, 'version flow price paper accent iconFill calories frame');
+  const out = designFields(value, sectionScalars);
+  if (Object.keys(value).some(key => !sectionKeys.has(key) && value[key] !== undefined)) {
+    throw new Error('Unsupported section field');
+  }
   if (value.forms?.corners !== undefined && !validActionCorners(value.forms.corners)) {
     throw new Error('Unsupported product button shape');
   }

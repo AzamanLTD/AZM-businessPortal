@@ -49,16 +49,17 @@ export function eventsFor(businessProfileId) {
         check(eventDates(row) && !seen.has(row.id) && count(row.attending) &&
           (row.caption == null || typeof row.caption === 'string'));
         seen.add(row.id);
-        const { id, caption, eventStartsAt, eventEndsAt, attending } = row;
-        const common = { id, businessProfileId, caption, eventStartsAt, eventEndsAt, attending };
+        const { id, caption, eventStartsAt, eventEndsAt, attending, eventLocation } = row;
+        check(eventLocation == null || (typeof eventLocation === 'string' && eventLocation.trim()
+          && eventLocation.trim().length <= 120 && !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(eventLocation)));
+        const common = { id, businessProfileId, caption, eventStartsAt, eventEndsAt, attending, eventLocation: eventLocation?.trim() ?? null };
         if (report) {
           check(count(row.admitted) && row.admitted <= attending && Date.parse(eventStartsAt) <= Date.parse(data.asOf));
           return { ...common, admitted: row.admitted };
         }
-        const { eventCapacity, eventLocation } = row;
-        check((eventCapacity === null || (count(eventCapacity) && eventCapacity > 0 && eventCapacity <= 100000 && eventCapacity >= attending)) &&
-          (eventLocation == null || typeof eventLocation === 'string'));
-        return { ...common, eventCapacity, eventLocation };
+        const { eventCapacity } = row;
+        check(eventCapacity === null || (count(eventCapacity) && eventCapacity > 0 && eventCapacity <= 100000 && eventCapacity >= attending));
+        return { ...common, eventCapacity };
       });
       return { events, asOf: report ? data.asOf : null };
     },

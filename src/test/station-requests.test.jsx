@@ -52,6 +52,57 @@ function holdNext() {
   return data => act(async () => { release(data); });
 }
 describe('station requests on the desk', () => {
+  it('loads the whole queue, even when expiry empties a page, and can act on the last driver', async () => {
+    const last = { ...row, id: 'last', locationId: 'branch-2', station: 'Tema', reference: 'XBC34Z' };
+    const first = Array.from({ length: 100 }, (_, i) => ({ ...row, id: 'initial-' + i }));
+    state.request.mockResolvedValueOnce({ ...list(...first), nextCursor: 'after_first' })
+      .mockResolvedValueOnce({ ...list(), nextCursor: 'after-empty' })
+      .mockResolvedValueOnce(list(last)).mockResolvedValueOnce(receipt({ ...last,
+        status: 'ACKNOWLEDGED', acknowledgedAt: new Date().toISOString() })).mockResolvedValue(list(row));
+    open();
+    expect(await screen.findByText('101 drivers waiting')).toBeVisible();
+    expect(state.request.mock.calls.map(([url]) => url)).toEqual([
+      '/api/business-os/fuel/requests',
+      '/api/business-os/fuel/requests?cursor=after_first',
+      '/api/business-os/fuel/requests?cursor=after-empty',
+    ]);
+    for (const [, options] of state.request.mock.calls) {
+      expect(options).toEqual({ cache: 'no-store', headers: { 'x-azaman-business': 'shop' } });
+    }
+    fireEvent.click(screen.getByLabelText('Acknowledge XBC34Z'));
+    expect(await screen.findByText(/XBC34Z acknowledged/)).toBeVisible();
+    expect(posts().map(([url]) => url)).toEqual(['/api/business-os/fuel/stations/branch-2/requests/last/acknowledge']);
+  });
+
+  it.each(['repeated cursor', 'bad cursor', 'repeated request', 'another business', 'failed page'])(
+    'does not present the first page as a complete queue after a %s', async problem => {
+      const pages = {
+        'repeated cursor': { ...list(), nextCursor: 'more' },
+        'bad cursor': { ...list(), nextCursor: 'a&b' },
+        'repeated request': list(row),
+        'another business': list({ ...row, id: 'another', businessProfileId: 'other' }),
+        'failed page': { ...list(), success: false },
+      };
+      state.request.mockResolvedValueOnce({ ...list(row), nextCursor: 'more' }).mockResolvedValueOnce(pages[problem]);
+      open();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not check driver requests');
+      expect(screen.queryByText(row.reference)).toBeNull();
+      expect(state.request).toHaveBeenCalledTimes(2);
+    });
+
+  it('does not follow a late cursor after changing workplaces', async () => {
+    const finish = holdNext();
+    const update = open();
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(1));
+    state.business = 'next';
+    state.request.mockResolvedValue(list());
+    update();
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    await finish({ ...list(row), nextCursor: 'old' });
+    expect(state.request).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(row.reference)).toBeNull();
+  });
+
   it('checks a scoped reply, blocks a double tap and never claims any payment', async () => {
     open();
     const button = await match();
@@ -295,6 +346,53 @@ describe('station requests on the desk', () => {
     await expect(fuelRequestsFor('shop').acknowledge(row)).rejects.toThrow(/verified/);
     expect(state.request.mock.calls.filter(([,o]) => o.method)).toHaveLength(0);
   });
+  it.each([undefined, 408, 503])('recovers a lost response (%s) with one scoped read and no extra notification', async statusCode => {
+    open();
+    const button = await match();
+    state.request.mockRejectedValueOnce(Object.assign(new Error('lost'), { statusCode }));
+    const finish = holdNext();
+    state.request.mockResolvedValue(list());
+    fireEvent.click(button);
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(3));
+    expect(state.request.mock.calls[2]).toEqual(['/api/business-os/fuel/stations/loc%201/requests/r%2F1',
+      { cache: 'no-store', headers: { 'x-azaman-business': 'shop' } }]);
+    expect(button).toBeDisabled();
+    expect(screen.queryByText(/acknowledged/i)).toBeNull();
+    await finish(receipt());
+    expect(await screen.findByText(/2BC34Z acknowledged/)).toBeVisible();
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it.each([{ status: 'PENDING', acknowledgedAt: null }, { id: 'different' }, { locationId: 'other' },
+    { businessProfileId: 'another' }, { amountGhs: '1.00' }, { grade: 'DIESEL' }])(
+    'does not infer confirmation from a missing queue row or a mismatched recovery %o', async fields => {
+      open();
+      const button = await match();
+      state.request.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(receipt(fields)).mockResolvedValue(list());
+      fireEvent.click(button);
+      expect(await screen.findByText(/uncertain/)).toBeVisible();
+      expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+      expect(screen.queryByText(/acknowledged/i)).toBeNull();
+      expect(posts()).toHaveLength(1);
+    });
+
+  it('does not recover under the next attendant after a lost response', async () => {
+    const update = open();
+    const button = await match();
+    let reject;
+    state.request.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    fireEvent.click(button);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    state.user = 8;
+    state.request.mockResolvedValue(list());
+    update();
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    await act(async () => reject(new Error('lost')));
+    expect(state.request.mock.calls.filter(([path]) => path.includes('/stations/'))).toEqual(posts());
+    expect(screen.queryByText(/acknowledged/i)).toBeNull();
+  });
+
   it('does not repeat an uncertain write or present the request as acknowledged', async () => {
     open();
     const button = await match();
