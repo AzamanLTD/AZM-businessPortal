@@ -483,7 +483,7 @@ function OrderVisit({ scope, id, isAdminView }) {
         </div>
       </div>
 
-      {undoing && !orderQ.isError && can(ORDER_REFUND) && canUndoSale(order) && <UndoSaleDialog sale={order} onClose={() => setUndoing(false)} onDone={refresh} />}
+      {undoing && !orderQ.isError && can(ORDER_REFUND) && canUndoSale(order) && <UndoSaleDialog sale={order} businessId={bizProfile?.id} onClose={() => setUndoing(false)} onDone={refresh} />}
 
       <Dialog open={refundOpen && mayRefund && canRefund(order)} onClose={() => setRefundOpen(false)} title="Refund this order" width={480}>
         <div style={{ display: 'grid', gap: 16 }}>

@@ -13,6 +13,7 @@
 // Rights: orders.manage for all of it; agreeing to give money back also needs
 // orders.refund. The server checks both again.
 import { useState } from 'react';
+import { serialLines, serialProblem } from '@/components/commerce/receiptSerials';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Minus, Plus, Search } from '@/components/icons';
@@ -32,12 +33,12 @@ const FOOT = { display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'w
 const Problem = ({ children }) => (children ? <p role="alert" className="i-text" style={{ margin: 0, color: 'var(--stop)' }}>{children}</p> : null);
 
 /** Asks for a reason. `ready` puts common ones one tap away; the words stay editable. */
-export function ReasonDialog({ title, lede, ready = [], label, submit, pending, problem, onSubmit, onClose, maxLength = 300 }) {
+export function ReasonDialog({ title, lede, ready = [], label, submit, pending, problem, onSubmit, onClose, maxLength = 300, children, blocked = false }) {
   const [reason, setReason] = useState('');
   const text = reason.trim();
   return (
     <Dialog open onClose={onClose} title={title} width={460}>
-      <form style={{ display: 'grid', gap: 14 }} onSubmit={(e) => { e.preventDefault(); if (text && !pending) onSubmit(text); }}>
+      <form style={{ display: 'grid', gap: 14 }} onSubmit={(e) => { e.preventDefault(); if (text && !pending && !blocked) onSubmit(text); }}>
         {lede && <p className="i-text" style={{ margin: 0 }}>{lede}</p>}
         {ready.length > 0 && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -45,10 +46,11 @@ export function ReasonDialog({ title, lede, ready = [], label, submit, pending, 
           </div>
         )}
         <Textarea label={label} value={reason} maxLength={maxLength} onChange={(e) => setReason(e.target.value)} data-testid="reason" />
+        {children}
         <Problem>{problem}</Problem>
         <div style={FOOT}>
           <Button type="button" variant="ghost" onClick={onClose}>Not now</Button>
-          <Button type="submit" variant="primary" disabled={!text || pending} busy={pending}>{submit}</Button>
+          <Button type="submit" variant="primary" disabled={!text || pending || blocked} busy={pending}>{submit}</Button>
         </div>
       </form>
     </Dialog>
@@ -97,9 +99,32 @@ export function CancelDialog({ order, onClose, onDone }) {
 }
 
 /** `sale`: { id, orderRef }. `onDone` once the server says it is taken back. */
-export function UndoSaleDialog({ sale, onClose, onDone }) {
+export function UndoSaleDialog(props) {
+  return <ReturnReview key={JSON.stringify([props.businessId, props.sale.id, props.sale.serialUnitCount])} {...props} />;
+}
+
+function ReturnReview({ sale, businessId, onClose, onDone }) {
   const [done, setDone] = useState(null);
-  const undo = useMutation({ mutationFn: (reason) => api.undoSale(sale.id, reason), onSuccess: (res) => { setDone(res); onDone?.(res); } });
+  const [text, setText] = useState('');
+  const [checked, setChecked] = useState(false);
+  const count = sale.serialUnitCount ?? 0;
+  const returned = count === 0 ? undefined : serialLines(text);
+  const issue = returned && serialProblem(returned, count);
+  const undo = useMutation({
+    retry: false,
+    networkMode: 'always',
+    gcTime: 0,
+    mutationFn: async (reason) => {
+      if (returned && (!checked || issue || !navigator.onLine)) throw new Error('Reconnect and check all returned units.');
+      const res = await api.undoSale(sale.id, reason, returned, businessId);
+      if (res?.success !== true || res.order?.id !== sale.id || res.order.status !== 'CANCELLED'
+          || typeof res.already !== 'boolean' || (res.serialUnitCount ?? 0) !== count) {
+        throw new Error('Return not confirmed. Check Orders before handing out cash.');
+      }
+      return res;
+    },
+    onSuccess: (res) => { setDone(res); setText(''); onDone?.(res); },
+  });
   if (done) {
     const byHand = done.countByHand || [];
     return (
@@ -124,8 +149,22 @@ export function UndoSaleDialog({ sale, onClose, onDone }) {
       lede="The whole sale is undone: you give the cash back, and what was counted returns to stock."
       ready={['Rung up twice', 'The customer changed their mind', 'Wrong item']} label="Why?" submit="Take the sale back"
       pending={undo.isPending} problem={undo.isError ? undo.error?.message || 'The sale was not taken back.' : null}
+      blocked={!!returned && (!checked || !!issue)}
       onSubmit={(reason) => undo.mutate(reason)} onClose={onClose}
-    />
+    >
+      {returned && <>
+        <Textarea label="Returned serial numbers" rows={3} required autoComplete="off" autoCapitalize="none"
+          spellCheck={false} disabled={undo.isPending} value={text}
+          hint="Read one number from each returned unit. Enter one per line."
+          onChange={e => { setText(e.target.value); setChecked(false); }} />
+        <Problem>{issue}</Problem>
+        <label className="i-text" style={{ display: 'flex', gap: 8, minHeight: 48, alignItems: 'center' }}>
+          <input type="checkbox" checked={checked} disabled={!!issue || undo.isPending} onChange={e => setChecked(e.target.checked)} />
+          All returned units are here and fit to go back on this shelf.
+        </label>
+        <p className="i-small">For missing or damaged units, stop here and contact a manager.</p>
+      </>}
+    </ReasonDialog>
   );
 }
 

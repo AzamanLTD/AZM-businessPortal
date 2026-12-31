@@ -134,7 +134,7 @@ export const shopOrders = {
   problemGoods:(id, goods) => request(`/api/business-os/shop/problems/${encodeURIComponent(id)}/goods`, { method: 'POST', body: JSON.stringify(goods) }),
   tillProducts:(q) => request(`/api/business-os/pos/products?${new URLSearchParams({ q, limit: '6' })}`),
   // A cash sale taken back, once: { already, order, giveBackGhs, putBack, countByHand }.
-  undoSale:    (id, reason) => request(`/api/business-os/pos/orders/${encodeURIComponent(id)}/undo`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  undoSale:    (id, reason, returnedSerialNumbers, businessId) => workplaceRequest(request, businessId)(`/api/business-os/pos/orders/${encodeURIComponent(id)}/undo`, { method: 'POST', body: JSON.stringify({ reason, returnedSerialNumbers }) }),
   settings:    (businessId) => workplaceRequest(request, businessId)('/api/business-os/shop/fulfilment-settings'),
   saveSettings:(options, businessId) => workplaceRequest(request, businessId)('/api/business-os/shop/fulfilment-settings', { method: 'PATCH', body: JSON.stringify(options) }),
 };
