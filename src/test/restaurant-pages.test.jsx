@@ -848,7 +848,7 @@ describe('Guest book', () => {
 });
 
 describe('Messages', () => {
-  const cartChat = ({ canOffer = true, wrongId = false, status = 'OPEN' } = {}) => {
+  const cartChat = ({ canOffer = true, wrongId = false, status = 'OPEN', readCart = cart => cart } = {}) => {
     let cart = {
       id: 'cart-1', messageId: 'm-3', status, subtotalGhs: '500.00', totalGhs: '490.00',
       expiresAt: new Date(Date.now() + 600_000).toISOString(),
@@ -856,7 +856,8 @@ describe('Messages', () => {
     };
     mount(Messages, { extra: 'type=RETAIL', first: [
       { verb: 'GET', pattern: /\/direct-messages\/cart-questions$/, answer: (_m, _b, url) => ({
-        status: 200, body: { success: true, carts: url.includes('userId=301') ? [cart] : [], canOffer, completedPurchases: 4 },
+        status: 200, body: { success: true, carts: url.includes('userId=301') ? [readCart(cart)] : [],
+          canOffer: typeof canOffer === 'function' ? canOffer() : canOffer, completedPurchases: 4 },
       }) },
       { verb: 'POST', pattern: /\/direct-messages\/cart-offer$/, answer: (_m, body) => {
         const saved = { ...cart, status: 'OFFERED', offeredTotalGhs: body.offeredTotalGhs };
@@ -901,6 +902,56 @@ describe('Messages', () => {
     fireEvent.click(form.getByText('Offer GH₵ 445.50'));
     expect(await form.findByRole('alert')).toBeTruthy();
     expect(form.queryByText('Offer sent')).toBeNull();
+  });
+  it('requires a fresh price after the same open cart is checked and never replays a write', async () => {
+    const form = await openCart({ wrongId: true });
+    fireEvent.change(form.getByLabelText('New cart price in cedis'), { target: { value: '445.50' } });
+    fireEvent.click(form.getByText('Offer GH₵ 445.50'));
+    fireEvent.click(await form.findByText('Check conversation'));
+    await form.findByText(/cart is still open/);
+    expect(form.getByLabelText('New cart price in cedis').value).toBe('');
+    expect(form.getByText('Offer price').closest('button')).toBeDisabled();
+    expect(lines().filter(line => line.includes('POST /api/direct-messages/cart-offer'))).toHaveLength(1);
+  });
+  it.each(['OFFERED', 'USED', 'EXPIRED', 'REVOKED'])('does not unlock pricing after a cart recheck returns %s', async state => {
+    let recovered = false;
+    const form = await openCart({
+      wrongId: true,
+      canOffer: () => !recovered || state !== 'REVOKED',
+      readCart: cart => recovered && state !== 'REVOKED'
+        ? { ...cart, status: state, offeredTotalGhs: '445.50' }
+        : cart,
+    });
+    fireEvent.change(form.getByLabelText('New cart price in cedis'), { target: { value: '445.50' } });
+    fireEvent.click(form.getByText('Offer GH₵ 445.50'));
+    await form.findByRole('alert');
+    recovered = true;
+    fireEvent.click(form.getByText('Check conversation'));
+    if (state === 'REVOKED') {
+      await waitFor(() => expect(form.queryByText(/Completed purchases/)).toBeNull());
+    } else {
+      await form.findByText({ OFFERED: 'Offer sent', USED: 'Used', EXPIRED: 'Expired' }[state]);
+    }
+    expect(form.queryByLabelText('New cart price in cedis')).toBeNull();
+    expect(form.queryByText('Check conversation')).toBeNull();
+    expect(lines().filter(line => line.includes('POST /api/direct-messages/cart-offer'))).toHaveLength(1);
+  });
+  it.each(['quantity', 'variant', 'price', 'expiry'])('keeps retry locked when the original %s changes', async field => {
+    let changed = false;
+    const form = await openCart({ wrongId: true, readCart: cart => {
+      if (!changed) return cart;
+      if (field === 'price') return { ...cart, totalGhs: '480.00' };
+      if (field === 'expiry') return { ...cart, expiresAt: '2099-01-01T00:00:00Z' };
+      return { ...cart, items: [{ ...cart.items[0], ...(field === 'quantity' ? { quantity: 3 } : { variants: { size: 'M' } }) }] };
+    } });
+    fireEvent.change(form.getByLabelText('New cart price in cedis'), { target: { value: '445.50' } });
+    fireEvent.click(form.getByText('Offer GH₵ 445.50'));
+    await form.findByRole('alert');
+    changed = true;
+    fireEvent.click(form.getByText('Check conversation'));
+    await form.findByText(/same open cart could not be verified/);
+    expect(form.queryByLabelText('New cart price in cedis')).toBeNull();
+    expect(lines().filter(line => line.includes('POST /api/direct-messages/cart-offer'))).toHaveLength(1);
   });
   it('does not let staff reprice an expired cart or bring it into another thread', async () => {
     cartChat({ status: 'EXPIRED' });
