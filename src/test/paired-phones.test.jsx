@@ -35,6 +35,7 @@ vi.mock('@/lib/api', () => ({
   }),
 }));
 
+vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ bizProfile: { id: 'shop' }, user: { id: 'owner' } }) }));
 const rights = vi.hoisted(() => ({ value: { pending: false, can: true, ask: true, denied: false } }));
 vi.mock('@/lib/restaurantModel', async (orig) => ({ ...(await orig()), useRight: () => rights.value }));
 
@@ -57,7 +58,7 @@ beforeEach(() => {
   server.calls = [];
   rights.value = { pending: false, can: true, ask: true, denied: false };
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('paired phones', () => {
   it('lists the paired phones with who, which phone, until when and how many scans; End ends one', async () => {
@@ -98,6 +99,26 @@ describe('paired phones', () => {
     expect(screen.getByTestId('last-scan')).toHaveTextContent('Last scan from esi: AZM-PAY-9');
   });
 
+  it.each(['connect', 'device_ended'])('retires the last scan when a phone has left on %s', async (event) => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    server.pairings = [paired()];
+    mount();
+    await screen.findByTestId('paired-list');
+    const acknowledge = vi.fn();
+    const scan = { businessProfileId: 'shop', pairingId: 'p1', kind: 'QR', value: 'counter' };
+    act(() => live.handlers.get('device_scan')({ ...scan, pairingId: 'another' }, acknowledge));
+    expect(acknowledge).not.toHaveBeenCalled();
+    act(() => live.handlers.get('device_scan')(scan, acknowledge));
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith({ received: true, pairingId: 'p1' });
+    expect(screen.getByTestId('last-scan')).toHaveTextContent('counter');
+    server.pairings = [];
+    await act(async () => { await live.handlers.get(event)({ pairing: { id: 'p1' } }); });
+    await screen.findByText('No phone is paired.');
+    expect(screen.queryByTestId('last-scan')).toBeNull();
+    act(() => live.handlers.get('device_scan')(scan, acknowledge));
+    expect(acknowledge).toHaveBeenCalledTimes(1);
+  });
+
   it('someone without the right is told so and nothing is asked', async () => {
     rights.value = { pending: false, can: false, ask: false, denied: true };
     mount();
@@ -117,6 +138,39 @@ describe('paired phones', () => {
 });
 
 describe('useDeviceScans', () => {
+  it('only acknowledges a valid scan after the focused business page accepts it', () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const client = new QueryClient();
+    const wrapper = ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const seen = vi.fn();
+    const acknowledge = vi.fn();
+    const { rerender, unmount } = renderHook((options) => useDeviceScans(seen, options), {
+      wrapper, initialProps: { businessProfileId: 'shop' },
+    });
+    const emit = live.handlers.get('device_scan');
+    const scan = { businessProfileId: 'shop', pairingId: 'p1', kind: 'BARCODE', value: '123' };
+    emit({ ...scan, businessProfileId: 'another' }, acknowledge);
+    emit({ ...scan, businessProfileId: undefined }, acknowledge);
+    emit({ kind: 'QR', value: 'unscoped' }, acknowledge);
+    emit({ ...scan, value: ' ' }, acknowledge);
+    emit({ ...scan, pairingId: '' }, acknowledge);
+    focus.mockReturnValue(false);
+    emit(scan, acknowledge);
+    focus.mockReturnValue(true);
+    rerender({ businessProfileId: 'shop', enabled: false });
+    emit(scan, acknowledge);
+    expect(seen).not.toHaveBeenCalled();
+    expect(acknowledge).not.toHaveBeenCalled();
+    rerender({ businessProfileId: 'shop' });
+    emit(scan, acknowledge);
+    expect(seen).toHaveBeenCalledExactlyOnceWith(scan);
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith({ received: true, pairingId: 'p1' });
+    expect(seen).toHaveBeenCalledBefore(acknowledge);
+    unmount();
+    expect(live.handlers.has('connect')).toBe(false);
+    expect(live.handlers.has('device_ended')).toBe(false);
+  });
+
   it('hands a scan to the page, ignores an empty one, and lets go on unmount', () => {
     const seen = [];
     const client = new QueryClient();

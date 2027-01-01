@@ -774,7 +774,7 @@ function Till() {
     const why = notFound(value);
     if (why) toast.stop(`${why} (from ${who})`);
     else toast.neutral(`No item has the code ${scan.value} (from ${who}).`);
-  });
+  }, { businessProfileId: bizProfile?.id, enabled: canRing && !isAdminView && !blocked });
 
   // Older tills do not return rates. Only staff already entitled to view
   // presets may use the legacy fallback, scoped to this business.
