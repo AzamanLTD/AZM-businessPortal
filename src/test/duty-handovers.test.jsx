@@ -55,6 +55,62 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('worker handovers', () => {
+  it.each(['ROOM', 'STOCK', 'TABLE'])('shows the next %s deadline first and submits the matching offer', async kind => {
+    const later = list(kind, 'OUT').offers[0];
+    later.expiresAt = '2099-05-03T23:59:00Z';
+    const sooner = {
+      ...later, id: 'urgent', label: 'Urgent task', direction: 'IN',
+      [kind === 'TABLE' ? 'tabId' : 'jobId']: 'next',
+      expiresAt: '2099-05-04T00:15:00+01:00',
+    };
+    request.mockResolvedValueOnce({ ...empty, offers: [later, sooner] })
+      .mockResolvedValueOnce({ success: true, id: 'urgent', status: 'ACCEPTED' });
+    render(panel(kind));
+    const accept = await button('Accept');
+    const times = screen.getAllByText(/Expires /);
+    expect(times.map(node => node.dateTime)).toEqual([sooner.expiresAt, later.expiresAt]);
+    expect(times[0]).toHaveTextContent(/3 May.*23:15.*GMT/);
+    expect(times[1]).toHaveTextContent(/3 May.*23:59.*GMT/);
+    fireEvent.click(accept);
+    await screen.findByText('Handover accepted.');
+    expect(writes()[0][0]).toBe((kind === 'TABLE' ? floor : duty) + '/urgent');
+  });
+
+  it.each(['online', 'connect'])('rechecks after a failed read on %s without repeating an uncertain decision', async signal => {
+    const changed = vi.fn();
+    request.mockResolvedValueOnce(list('ROOM', 'IN'))
+      .mockRejectedValueOnce(new Error('connection lost during acceptance'))
+      .mockRejectedValueOnce(new Error('offline'));
+    const view = render(panel('ROOM', changed));
+    fireEvent.click(await button('Accept'));
+    await screen.findByText(/Could not check handovers/);
+    expect(screen.queryByText(/Room 1/)).toBeNull();
+    await act(async () => {
+      if (signal === 'connect') events.get('connect')?.();
+      else window.dispatchEvent(new Event('online'));
+    });
+    expect(reads().map(([, options]) => workplace(options))).toEqual(['east', 'east', 'east']);
+    expect(writes()).toHaveLength(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Handover accepted.')).toBeNull();
+    view.unmount();
+    window.dispatchEvent(new Event('online'));
+    expect(reads()).toHaveLength(3);
+  });
+
+  it('coalesces browser and socket recovery after starting offline', async () => {
+    request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(list('STOCK', 'IN'));
+    render(panel('STOCK'));
+    await screen.findByText(/Could not check handovers/);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      events.get('connect')?.();
+    });
+    await button('Accept');
+    expect(reads()).toHaveLength(2);
+    expect(writes()).toHaveLength(0);
+  });
+
   it.each([
     ['ROOM', 'Offer a room task', 'Room 1'],
     ['STOCK', 'Offer a stock count', 'Count 3'],
@@ -131,6 +187,11 @@ describe('worker handovers', () => {
     fireEvent.click(await button('Refresh handovers'));
     await waitFor(() => expect(reads()).toHaveLength(2));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh handovers' })).toBeNull());
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      events.get('connect')?.();
+    });
+    expect(reads()).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
     expect(screen.queryByText(/Count 3/)).toBeNull();
     expect(writes()).toHaveLength(0);
