@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { Smartphone } from '@/components/icons';
 
+import { useAuth } from '@/lib/AuthContext';
 import { request } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { failureText, useRight } from '@/lib/restaurantModel';
@@ -43,16 +44,20 @@ function Countdown({ until, onDone }) {
 }
 
 export default function PairedPhones() {
+  const { bizProfile, user, isAdminView } = useAuth() || {};
+  const scope = [bizProfile?.id, user?.id, isAdminView];
+  return <PairingSession key={JSON.stringify(scope)} businessProfileId={bizProfile?.id} userId={user?.id} isAdminView={isAdminView} />;
+}
+
+function PairingSession({ businessProfileId, userId, isAdminView }) {
   const qc = useQueryClient();
   const right = useRight('devices.manage');
   const [label, setLabel] = useState('Front counter');
   const [code, setCode] = useState(null); // { pairing, qr }
   const [lastScan, setLastScan] = useState(null);
 
-  useDeviceScans(setLastScan);
-
   const list = useQuery({
-    queryKey: PAIRINGS_KEY,
+    queryKey: [...PAIRINGS_KEY, businessProfileId, userId, isAdminView],
     queryFn: async () => {
       const a = await request('/api/devices/pairings');
       if (!Array.isArray(a?.pairings)) throw Object.assign(new Error('Azaman did not send the paired phones.'), { statusCode: 502 });
@@ -61,6 +66,21 @@ export default function PairedPhones() {
     enabled: right.ask,
     refetchInterval: code ? 5000 : false,
   });
+
+  const paired = (id) => list.data?.some((p) => p.id === id && p.status === 'PAIRED');
+  const clearScan = (id) => setLastScan((scan) => scan?.pairingId === id ? null : scan);
+  useDeviceScans((scan) => {
+    if (scan.pairingId && !paired(scan.pairingId)) return false;
+    setLastScan(scan);
+  }, {
+    businessProfileId,
+    enabled: right.can && !isAdminView && list.isSuccess,
+    onEnded: clearScan,
+  });
+
+  useEffect(() => {
+    if (lastScan?.pairingId && (!list.isSuccess || !paired(lastScan.pairingId))) setLastScan(null);
+  }, [list.data, list.isSuccess, lastScan]);
 
   // The code is replaced by the phone once it is claimed.
   const claimed = code && list.data?.find((p) => p.id === code.pairing.id && p.status === 'PAIRED');
@@ -78,7 +98,13 @@ export default function PairedPhones() {
   });
   const end = useMutation({
     mutationFn: (id) => request(`/api/devices/pairings/${id}/end`, { method: 'POST', body: '{}' }),
-    onSuccess: (_a, id) => {
+    onSuccess: (a, id) => {
+      if (!a?.success || a.pairing?.status !== 'ENDED' || a.pairing.id !== id) {
+        qc.invalidateQueries({ queryKey: PAIRINGS_KEY });
+        toast.stop('Check the paired phones before trying again.');
+        return;
+      }
+      clearScan(id);
       if (code?.pairing.id === id) setCode(null);
       qc.invalidateQueries({ queryKey: PAIRINGS_KEY });
       toast.go('Ended');
@@ -156,7 +182,7 @@ export default function PairedPhones() {
               ))}
             </ul>
           )}
-          {lastScan && (
+          {lastScan && list.isSuccess && right.can && (
             <p data-testid="last-scan" style={{ marginTop: 12 }}>
               Last scan from {lastScan.staffName || 'a phone'}: <code>{lastScan.value}</code>
             </p>

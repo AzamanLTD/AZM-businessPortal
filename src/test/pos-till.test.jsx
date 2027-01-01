@@ -243,6 +243,28 @@ describe('the till', () => {
     expect(screen.getByRole('button', { name: /Charge/ })).toHaveTextContent('GH₵ 369.00');
   });
 
+  it('only receives a paired barcode in the focused till for the selected business', async () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    try {
+      const search = 'type=RETAIL&till=open';
+      const { bizProfile } = homeStandIn(new URLSearchParams(search));
+      mount(search);
+      await waitFor(() => expect(item('Kente strip scarf')).toBeTruthy());
+      const ack = vi.fn();
+      const scan = { businessProfileId: bizProfile.id, pairingId: 'p1', kind: 'BARCODE', value: '6291003040031' };
+      act(() => phone.handlers.get('device_scan')(scan, ack));
+      focus.mockReturnValue(true);
+      act(() => phone.handlers.get('device_scan')({ ...scan, businessProfileId: 'another' }, ack));
+      expect(ack).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'One more Kente strip scarf' })).toBeNull();
+      act(() => phone.handlers.get('device_scan')(scan, ack));
+      expect(ack).toHaveBeenCalledExactlyOnceWith({ received: true, pairingId: 'p1' });
+      expect(await screen.findByRole('button', { name: 'One more Kente strip scarf' })).toBeInTheDocument();
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
   it('a paired phone scans an item into the till; an unknown code lands in the find field', async () => {
     mount('type=RETAIL&till=open');
     const find = await screen.findByRole('textbox', { name: 'Search items' });
