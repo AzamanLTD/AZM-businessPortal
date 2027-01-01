@@ -25,6 +25,31 @@ function LocalCanvas({ draft, children, setMode }) {
   const previous = useRef(null);
   const [painted, setPainted] = useState(0);
   const [zoom, setZoom] = useState(100);
+  const viewport = useRef(null);
+  const focus = useRef(null);
+
+  // Record the centre in logical phone pixels before the browser clamps the
+  // scroll offsets. A phone narrower than its container is already centred.
+  function magnify(next) {
+    const box = viewport.current;
+    if (!box || next === zoom) return;
+    const scale = zoom / 100;
+    focus.current = {
+      x: box.clientWidth >= 390 * scale ? 195 : (box.scrollLeft + box.clientWidth / 2) / scale,
+      y: (box.scrollTop + box.clientHeight / 2) / scale,
+    };
+    setZoom(next);
+  }
+
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    const point = focus.current;
+    if (!box || !point) return;
+    focus.current = null;
+    const scale = zoom / 100;
+    box.scrollLeft = Math.max(0, Math.min(390 * scale - box.clientWidth, point.x * scale - box.clientWidth / 2));
+    box.scrollTop = Math.max(0, Math.min(800 * scale - box.clientHeight, point.y * scale - box.clientHeight / 2));
+  }, [zoom]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,12 +133,12 @@ function LocalCanvas({ draft, children, setMode }) {
     {!visible && <p role="status">{painted ? 'Updating the app preview…' : 'Opening the app preview…'}</p>}
     {!visible && children}
     {painted > 0 && <div style={row}>
-      <Button type="button" style={tall} aria-label="Zoom out" disabled={zoom <= 50} onClick={() => setZoom(z => z - 25)}>−</Button>
-      <Button type="button" style={tall} aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</Button>
-      <Button type="button" style={tall} aria-label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(z => z + 25)}>+</Button>
+      <Button type="button" style={tall} aria-label="Zoom out" disabled={!visible || zoom <= 50} onClick={() => magnify(zoom - 25)}>−</Button>
+      <Button type="button" style={tall} aria-label="Reset zoom" disabled={!visible} onClick={() => magnify(100)}>{zoom}%</Button>
+      <Button type="button" style={tall} aria-label="Zoom in" disabled={!visible || zoom >= 200} onClick={() => magnify(zoom + 25)}>+</Button>
       <span className="i-small">390 px · Preview only</span>
     </div>}
-    {session && <div aria-busy={!visible} style={{ overflow: 'auto', maxHeight: visible ? '70vh' : 0, visibility: visible ? 'visible' : 'hidden' }}>
+    {session && <div ref={viewport} role="region" aria-label="Storefront preview window" tabIndex={visible ? 0 : -1} aria-busy={!visible} style={{ overflow: 'auto', maxHeight: visible ? '70vh' : 0, visibility: visible ? 'visible' : 'hidden' }}>
       <div style={{ width: 390 * scale, height: 800 * scale, overflow: 'hidden', margin: 'auto' }}>
         <iframe ref={frame} title="Flutter storefront preview" data-session={session}
           referrerPolicy="no-referrer" src={entry + '#' + session}

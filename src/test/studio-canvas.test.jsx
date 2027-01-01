@@ -75,6 +75,29 @@ function channel(frame) {
 }
 
 describe('local Flutter storefront window', () => {
+  it('keeps the same phone detail centred when zooming or resetting without resending the draft', async () => {
+    const { send, post, view } = await activate(editor());
+    send('ready');
+    send('painted', { revision: 1 });
+    const box = screen.getByRole('region', { name: 'Storefront preview window' });
+    Object.defineProperties(box, { clientWidth: { value: 320 }, clientHeight: { value: 400 } });
+    box.scrollLeft = 40;
+    box.scrollTop = 300;
+    fireEvent.click(screen.getByLabelText('Zoom in'));
+    expect([box.scrollLeft, box.scrollTop]).toEqual([90, 425]);
+    fireEvent.click(screen.getByLabelText('Reset zoom'));
+    expect([box.scrollLeft, box.scrollTop]).toEqual([40, 300]);
+    fireEvent.click(screen.getByLabelText('Zoom out'));
+    expect([box.scrollLeft, box.scrollTop]).toEqual([0, 175]);
+    fireEvent.click(screen.getByLabelText('Zoom in'));
+    expect([box.scrollLeft, box.scrollTop]).toEqual([35, 300]);
+    expect(post).toHaveBeenCalledOnce();
+    view.rerender(editor('New heading'));
+    expect(screen.getByLabelText('Zoom in')).toBeDisabled();
+    send('painted', { revision: 2 });
+    expect(screen.getByLabelText('Zoom in')).toBeEnabled();
+  });
+
   it('allows only the agreed corner choices through the draft bridge', () => {
     const source = draft();
     for (const value of ['classic', 'soft', 'square', 'round']) {
