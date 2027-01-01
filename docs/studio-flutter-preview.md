@@ -2,7 +2,9 @@
 
 The local preview places Flutter inside the existing editor’s storefront window. The controls, draft, undo flow and save request still belong to the portal. The preview has no save, account, checkout or order API. Selecting a product identifies it as a preview. Comparing layouts and editing other screens continue to use the existing portal previews.
 
-This version covers loaded Shop and Eat catalogues with one to 500 visible products. It uses the app’s actual ShopPresentation, EatPresentation and ComponentStore widgets. It supports templates and the existing custom header, colour, card, section and artwork choices. Zoom changes the scale from 50% to 200% in steps of 25% while the app layout stays at 390 by 800 logical pixels. Scroll the surrounding area to inspect enlarged details.
+This version covers loaded Shop and Eat catalogues with one to 500 visible products. It uses the app’s actual ShopPresentation, EatPresentation and ComponentStore widgets. It supports templates and the existing custom header, colour, card, section and artwork choices. Zoom changes the scale from 50% to 200% in steps of 25% while the app layout stays at 390 by 800 logical pixels. Scroll the surrounding area to inspect enlarged details. Zoom keeps the point at the centre of the visible phone area in place where the edges allow it. When the whole width fits, the phone stays centred. The preview window is keyboard focusable. Zoom controls wait for the current draft to finish painting.
+
+The browser check uses a 320-pixel-wide viewport around the phone. It scrolls away from the top left, measures the centre in logical phone pixels, zooms to 125%, changes the design and resets to 100%. The centre must remain within one logical pixel on both axes for Shop and Eat. The test page intercepts every request and does not require a live business.
 
 ## Check both projects without a server
 

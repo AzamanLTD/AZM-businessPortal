@@ -115,11 +115,28 @@ try {
     const action = category === 'RETAIL' ? 'Retry app preview' : 'Try app preview';
     await page.getByText(action).click();
     await expect(page.getByLabel('Zoom in')).toBeVisible({ timeout: 25000 });
+    const viewport = page.getByRole('region', { name: 'Storefront preview window' });
+    const centre = scale => viewport.evaluate((box, zoom) => [
+      (box.scrollLeft + box.clientWidth / 2) / zoom,
+      (box.scrollTop + box.clientHeight / 2) / zoom,
+    ], scale);
+    await viewport.evaluate(box => {
+      box.style.width = '320px';
+      box.scrollLeft = 40;
+      box.scrollTop = 150;
+    });
+    const before = await centre(1);
     await page.getByLabel('Zoom in').click();
     await expect(page.getByLabel('Reset zoom')).toHaveText('125%');
+    const after = await centre(1.25);
+    for (const i of [0, 1]) expect(Math.abs(after[i] - before[i])).toBeLessThanOrEqual(1);
     await page.evaluate(c => window.update(c, true), category);
     await page.waitForFunction(() => window.painted.includes(2), null, { timeout: 10000 });
     await expect(page.getByTitle('Flutter storefront preview')).toBeVisible();
+    await page.getByLabel('Reset zoom').click();
+    await expect(page.getByLabel('Reset zoom')).toHaveText('100%');
+    const reset = await centre(1);
+    for (const i of [0, 1]) expect(Math.abs(reset[i] - before[i])).toBeLessThanOrEqual(1);
     await page.getByText('Use editor preview').click();
     await expect(page.getByText('Editor preview', { exact: true })).toBeVisible();
     console.log(category + ' painted both drafts, zoomed and returned to the editor.');
