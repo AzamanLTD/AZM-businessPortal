@@ -142,6 +142,7 @@ describe('collection rules shared with the app', () => {
     expect(appCatalogue(many)).toHaveLength(50);
     expect(pickNote('n49', many)).toBeNull();
     expect(pickNote('n50', many)).toMatch(/Past the first 50/);
+    expect(collectionProducts({ productIds: ['n50', 'n49'] }, many).map(p => p.id)).toEqual(['n50', 'n49']);
     expect(pickNote('elsewhere', many, false)).toBe('Could not be checked');
   });
 

@@ -43,6 +43,33 @@ const endpoints = (send, sfRequest = unwrapped(send)) => ({
   getPublishedLayout: (businessProfileId) =>
     sfRequest(`${BASE}/${businessProfileId}/render`),
 
+  // The public render can still be cached after a collaborator replaces
+  // the publication. Verify the workplace's current record alongside it.
+  confirmPublishedLayout: async (businessProfileId) => {
+    const editor = currentEditor();
+    const [render, published, listing] = await Promise.all([
+      send(`${BASE}/${encodeURIComponent(businessProfileId)}/render`, { cache: 'no-store' }),
+      send(`${BASE}/me/published`, { cache: 'no-store' }),
+      send(`${BASE}/${encodeURIComponent(businessProfileId)}/products`, { cache: 'no-store' }),
+    ]);
+    // A second tab may have switched workplaces during the slower read.
+    stillChosen(businessProfileId, editor);
+    if (render?.success !== true || !render.data?.layout || published?.success !== true
+      || published.data?.status !== 'PUBLISHED' || published.data.businessProfileId !== businessProfileId
+      || !published.data.layoutJson) return null;
+    // The collection reader compares publication times, even when a later
+    // version keeps the same tile and product order. Do not share a link
+    // while the render cache is still catching up to the publication.
+    const stamp = published.data.publishedAt;
+    if (typeof stamp !== 'string' || !Number.isFinite(Date.parse(stamp))
+      || render.data.publishedAt !== stamp) return null;
+    const shop = listing?.data?.business;
+    if (listing?.success !== true || listing.data?.hasStorefront !== true || listing.data.publishedAt !== stamp
+      || shop?.id !== businessProfileId || shop.category !== render.data.business?.category
+      || shop.isPubliclyDiscoverable !== true || shop.storefrontDisabled !== false || shop.isPausedByOwner !== false) return null;
+    return { render: render.data, published: published.data, catalogue: listing.data };
+  },
+
   /** Public theme tokens for web ordering integration */
   getPublicTheme: (businessProfileId) =>
     sfRequest(`${BASE}/${businessProfileId}/public-theme`),

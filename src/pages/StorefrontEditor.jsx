@@ -372,6 +372,8 @@ function BusinessEditor({ bizProfile, editorId }) {
               businessId={businessId}
               tile={selectedTile}
               widget={selectedWidget}
+              collectionScope={inUse && !saving && published
+                ? { profile: bizProfile, layout: draft.layoutJson, published } : null}
               // The panel sends changed fields ({ title: '…' }); they belong
               // in the tile's props (updateTile patches the tile itself, so
               // they used to land beside props and be dropped on save).
