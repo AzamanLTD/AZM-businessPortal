@@ -18,7 +18,12 @@ const editor = (page) => page.getByTestId('layout-editor');
 const controls = (page) => page.getByTestId('component-controls');
 const phone = (page) => page.getByTestId('layout-preview').first();
 const part = (page, group, name) => controls(page).getByRole('group', { name: group, exact: true }).getByRole('radio', { name, exact: true });
-const design = (page, name) => editor(page).getByRole('radio', { name, exact: true }).check({ force: true });
+const design = async (page, name) => {
+  // Tap the visible card instead of forcing a pointer click on its hidden input.
+  const radio = editor(page).getByRole('radio', { name, exact: true });
+  await editor(page).locator('label').filter({ has: page.getByRole('radio', { name, exact: true }) }).click();
+  await expect(radio).toBeChecked();
+};
 const over = (target) => target.evaluate((el) => el.scrollWidth - el.clientWidth);
 const shot = async (target, name) => { if (process.env.SHOTS) { await target.page().waitForTimeout(400); await target.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }); } };
 const save = async (page) => { await page.getByRole('button', { name: 'Save experience' }).click(); await expect(page.getByText(/Saved as a storefront draft/).first()).toBeVisible(); };

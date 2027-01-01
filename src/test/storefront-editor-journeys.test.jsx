@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '@/lib/AuthContext';
 import { ToastHost } from '@/lib/toast';
 import StorefrontEditor from '@/pages/StorefrontEditor';
+import { collectionLink } from '@/lib/storefrontCollection';
 import { AUTO_SAVE_MS } from '@/hooks/useStorefront';
 
 const OSU = { id: 'biz-osu', businessName: 'Osu Shop', category: 'RETAIL' };
@@ -66,6 +67,13 @@ function respond({ method, path, business, body }) {
     const shown = db[at.split('/')[1]].published;
     return shown ? ok({ layout: shown.layoutJson, theme: { id: shown.themeId } }) : no(404, 'Storefront not available.');
   }
+  if (at.endsWith('/products')) return ok({
+    business: { id: business, category: mine.category, isPubliclyDiscoverable: true, isPausedByOwner: false, storefrontDisabled: false },
+    hasStorefront: true, publishedAt: '2026-12-31T12:00:00.000Z',
+    products: [], collectionProducts: [{ id: 'chips', isAvailable: true }],
+    ...mine.listing,
+  });
+  if (at === '/me/published') return ok(mine.published && { publishedAt: '2026-12-31T12:00:00.000Z', ...mine.published, status: 'PUBLISHED', businessProfileId: business });
   if (at === '/me/history') return ok([...mine.versions].reverse());
   if (at === '/me/media') return ok({ url: 'https://cdn.example/banner.jpg' });
   if (at === '/me/draft' && method === 'GET') {
@@ -164,6 +172,227 @@ beforeEach(() => {
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.localStorage.removeItem('admin_selected_biz'); });
+
+describe('published collection links', () => {
+  const profile = { ...OSU, bizId: 'BIZ-7313_R' };
+  const publicUrl = 'https://azaman.tech/business/BIZ-7313_R?collection=tile_grid&v=1';
+  const target = '/api/storefront/biz-osu/render';
+  const label = 'Copy collection link';
+  const tile = { id: 'tile_grid', widgetType: 'product_grid', props: { title: 'Lunch for two', productIds: ['chips', 'pie'] } };
+  const draft = { tiles: [tile] };
+  const published = { business: profile, layout: draft, publishedAt: '2026-12-31T12:00:00.000Z' };
+  const copyLink = vi.fn();
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  beforeEach(() => {
+    copyLink.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: copyLink }, configurable: true });
+  });
+  afterEach(() => {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else delete navigator.clipboard;
+  });
+  const select = async (business = profile, exists = true) => {
+    db[OSU.id].category = business.category;
+    db[OSU.id].draft.layoutJson.tiles[1].props = copy(tile.props);
+    if (exists) db[OSU.id].published = { layoutJson: copy(db[OSU.id].draft.layoutJson), themeId: 'theme-light' };
+    const view = open(business);
+    await ready();
+    chooseHero();
+    fireEvent.keyDown(canvasKeys(), { key: 'ArrowDown' });
+    await screen.findByLabelText('Collection heading');
+    return view;
+  };
+  const live = (source = published) => [200, { success: true, data: source }];
+
+  it.each(['RETAIL', 'FOOD_BEVERAGE'])('checks the current %s render and copies only public business and exact collection IDs', async category => {
+    const business = { ...profile, category };
+    held = r => r.path === target ? live({ ...published, business }) : undefined;
+    await select(business);
+    press(label);
+    expect(await screen.findByText('Collection link copied')).toBeInTheDocument();
+    expect(copyLink.mock.calls).toEqual([[publicUrl]]);
+    expect(calls.filter(r => r.path === target).map(r => r.business)).toEqual([OSU.id, OSU.id]);
+  });
+
+  it.each([
+    { business: { ...profile, id: TEMA.id, isPausedByOwner: false, storefrontDisabled: false, isPubliclyDiscoverable: true } },
+    { business: { ...profile, isPausedByOwner: true, storefrontDisabled: false, isPubliclyDiscoverable: true } },
+    { publishedAt: '2026-12-30T12:00:00.000Z' },
+    { collectionProducts: [{ id: 'chips', isAvailable: true, businessProfileId: TEMA.id }] },
+    { products: [{ id: 'chips', isAvailable: true, soldOut: true }] },
+  ])('does not copy an unavailable or mismatched catalogue %#', async listing => {
+    held = r => r.path === target ? live() : undefined;
+    await select();
+    db[OSU.id].listing = listing;
+    press(label);
+    await screen.findByText(/no longer the one on display|No items from this collection/);
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('does not offer to share when no publication exists, even with a saved selection', async () => {
+    await select(profile, false);
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('enables a collection after first publication, even after the initial public 404', async () => {
+    await select(profile, false);
+    held = r => {
+      if (r.path === target) return live();
+      if (!r.path.endsWith('/publish-safe')) return undefined;
+      const [status, body] = respond(r);
+      return [status, { ...body, data: { ...body.data, status: 'PUBLISHED', businessProfileId: profile.id } }];
+    };
+    await publish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    chooseHero();
+    fireEvent.keyDown(canvasKeys(), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    await waitFor(() => expect(copyLink).toHaveBeenCalledWith(publicUrl));
+  });
+
+  it('checks the current publication even when a removed tile remains in the public cache', async () => {
+    held = r => r.path === target ? live() : undefined;
+    await select();
+    db[OSU.id].published.layoutJson.tiles = [];
+    press(label);
+    await screen.findByText(/no longer the one on display/);
+    expect(copyLink).not.toHaveBeenCalled();
+    expect(calls.find(r => r.path.endsWith('/me/published')).business).toBe(OSU.id);
+  });
+
+  it('rejects a stale public render even if a new publication still has the same picks', async () => {
+    held = r => r.path === target ? live() : undefined;
+    await select();
+    db[OSU.id].published.publishedAt = '2026-12-31T12:00:01.000Z';
+    press(label);
+    await screen.findByText(/no longer the one on display/);
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('does not release a delayed link into another workplace', async () => {
+    held = r => r.path === target ? live() : undefined;
+    const view = await select();
+    const gate = holdNext('/biz-osu/render', 'GET');
+    press(label);
+    await waitFor(() => expect(calls.filter(r => r.path === target)).toHaveLength(2));
+    view.show(TEMA);
+    await ready();
+    gate.resolve(live());
+    await settle();
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('does not copy when the selected business changes in another tab during confirmation', async () => {
+    held = r => r.path === target ? live() : undefined;
+    window.localStorage.setItem('admin_selected_biz', OSU.id);
+    await select();
+    const gate = holdNext('/biz-osu/render', 'GET');
+    press(label);
+    await waitFor(() => expect(calls.filter(r => r.path === target)).toHaveLength(2));
+    window.localStorage.setItem('admin_selected_biz', TEMA.id);
+    gate.resolve(live());
+    await screen.findByText(/Could not check the published collection/);
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('does not copy under a new sign-in while the editor still shows the old session', async () => {
+    held = r => r.path === target ? live() : undefined;
+    const prior = window.localStorage.getItem('biz_user');
+    try {
+      await select();
+      window.localStorage.setItem('biz_user', JSON.stringify({ id: 'another-person' }));
+      press(label);
+      await screen.findByText(/Could not check the published collection/);
+      expect(calls.filter(r => r.path === target)).toHaveLength(1);
+      expect(copyLink).not.toHaveBeenCalled();
+    } finally {
+      if (prior === null) window.localStorage.removeItem('biz_user');
+      else window.localStorage.setItem('biz_user', prior);
+    }
+  });
+
+  it('never treats a refused render with data as public confirmation', async () => {
+    held = r => r.path === target ? live() : undefined;
+    await select();
+    held = r => r.path === target ? [200, { success: false, data: published }] : undefined;
+    press(label);
+    await screen.findByText(/no longer the one on display|Could not check the published collection/);
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('does not share a stale choice or a draft heading changed during the read', async () => {
+    const gate = deferred();
+    let read = 0;
+    held = r => r.path === target ? (++read === 1 ? live() : gate.promise) : undefined;
+    await select();
+    press(label);
+    await waitFor(() => expect(read).toBe(2));
+    fireEvent.change(screen.getByLabelText('Collection heading'), { target: { value: 'Secret picks' } });
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    gate.resolve(live());
+    await settle();
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects a link when the live selection changes under the same tile ID', async () => {
+    held = r => r.path === target ? live() : undefined;
+    await select();
+    held = r => r.path === target ? live({ ...published, layout: { tiles: [{ ...tile, props: { ...tile.props, productIds: ['chips'] } }] } }) : undefined;
+    press(label);
+    await screen.findByText(/no longer the one on display/);
+    expect(copyLink).not.toHaveBeenCalled();
+  });
+
+  it('offers only the verified URL for manual copying after browser refusal', async () => {
+    held = r => r.path === target ? live() : undefined;
+    copyLink.mockRejectedValueOnce(new Error('Denied'));
+    await select();
+    press(label);
+    expect(await screen.findByLabelText(/Copy this published link manually/)).toHaveValue(publicUrl);
+    expect(screen.queryByText('Collection link copied')).toBeNull();
+  });
+
+  it('recognises the publish receipt for this workplace only', () => {
+    const receipt = { businessProfileId: OSU.id, status: 'PUBLISHED', layoutJson: draft };
+    const link = over => collectionLink(profile, draft, tile.id, { ...receipt, ...over });
+    expect(link({})).toBe(publicUrl);
+    expect(link({ status: 'DRAFT' })).toBeNull();
+    expect(link({ businessProfileId: TEMA.id })).toBeNull();
+  });
+
+  it('keeps ambiguous, private, uncurated and malformed destinations off the clipboard', () => {
+    for (const over of [{ bizId: undefined }, { bizId: 'merchant-1' }, { category: 'HOSPITALITY' }, { isPubliclyDiscoverable: false }]) {
+      expect(collectionLink({ ...profile, ...over }, draft, tile.id, published)).toBeNull();
+    }
+    for (const tiles of [
+      [], [tile, { ...tile, widgetType: 'hero_header' }], [{ ...tile, hidden: true }],
+      [{ ...tile, props: { productIds: [] } }], [{ ...tile, props: { productIds: ['  '] } }],
+      [{ ...tile, props: { productIds: ['bad/id'] } }], [{ ...tile, props: { productIds: ['a'.repeat(129)] } }],
+      [{ ...tile, props: { productIds: ['a', 'a'] } }], [{ ...tile, props: { productIds: ['pie', 'chips'] } }],
+    ]) {
+      expect(collectionLink(profile, { tiles }, tile.id, published)).toBeNull();
+      expect(collectionLink(profile, draft, tile.id, { ...published, layout: { tiles } })).toBeNull();
+    }
+    // Even identical draft and live data may contain an ID the app cannot resolve.
+    for (const invalid of ['bad/id', 'a'.repeat(129)]) {
+      const layout = { tiles: [{ ...tile, props: { productIds: [invalid] } }] };
+      expect(collectionLink(profile, layout, tile.id, { ...published, layout })).toBeNull();
+    }
+    for (const id of ['bad&id', 'a'.repeat(129), '']) {
+      const layout = { tiles: [{ ...tile, id }] };
+      expect(collectionLink(profile, layout, id, { ...published, layout })).toBeNull();
+    }
+    expect(collectionLink(profile, draft, tile.id, { ...published, businessProfileId: TEMA.id })).toBeNull();
+    for (const business of [
+      {}, { ...profile, bizId: 'BIZ-other' }, { ...profile, category: 'FOOD_BEVERAGE' },
+      { ...profile, id: TEMA.id }, { ...profile, isSuspended: true }, { ...profile, isPausedByOwner: true },
+      { ...profile, isPubliclyDiscoverable: false }, { ...profile, storefrontDisabled: true },
+    ]) {
+      expect(collectionLink(profile, draft, tile.id, { ...published, business })).toBeNull();
+    }
+  });
+});
 
 describe('repeat edits', () => {
   it('keeps typing done while a save is on its way, and saves it next', async () => {

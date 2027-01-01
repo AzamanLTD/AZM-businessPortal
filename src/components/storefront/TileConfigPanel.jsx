@@ -5,6 +5,7 @@ import { usePhotoFrame } from '@/components/PhotoFrame';
 import { Button, Card, Switch, Tag } from '@/components/instrument';
 import { Trash2, Settings, Upload, Loader2 } from '@/components/icons';
 import CollectionSettings, { COLLECTION_KEYS } from './CollectionSettings';
+import CollectionShare from './CollectionShare';
 import { cardStyleOf, picksOf } from '@/lib/storefrontCollection';
 import { useRef, useState } from 'react';
 import { storefrontAt } from '@/lib/storefrontWorkplace';
@@ -291,7 +292,7 @@ function ConfigField({ fieldKey, schemaProp, value, onChange, businessId }) {
   );
 }
 
-export default function TileConfigPanel({ tile, widget, onUpdate, onRemove, businessId }) {
+export default function TileConfigPanel({ tile, widget, onUpdate, onRemove, businessId, collectionScope }) {
   const props = tile?.props || {};
   const schema = widget?.configSchema?.properties || {};
   // Use schema keys if available, otherwise fall back to props keys
@@ -317,6 +318,7 @@ export default function TileConfigPanel({ tile, widget, onUpdate, onRemove, busi
         </div>
         <Tag>{widget?.displayName || tile?.widgetType}</Tag>
       </div>
+      {isCollection && collectionScope && <CollectionShare tile={tile} {...collectionScope} />}
       {isCollection && <CollectionSettings props={props} onChange={onUpdate} businessId={businessId} />}
       {!(isCollection && editableKeys.length === 0) && <Card className="p-4 space-y-4">
         {editableKeys.length === 0 ? (
