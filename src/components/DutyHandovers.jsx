@@ -7,6 +7,10 @@ import { getSocket } from '@/lib/socket';
 import { workplaceRequest } from '@/lib/workplaceRequest';
 
 const NOUN = { ROOM: 'room task', STOCK: 'stock count', TABLE: 'table' };
+const deadline = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  hourCycle: 'h23', timeZone: 'Africa/Accra',
+});
 // A review is a request to check cover. It confers no right to decide an offer.
 // Only show the server's known reasons, never a private explanation or a role.
 const reviewReasons = {
@@ -51,6 +55,7 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
   const [data, setData] = useState(null);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState('read');
+  const [recoverable, setRecoverable] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const previousOffers = useRef([]);
   const current = useRef(null);
@@ -63,6 +68,7 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
     if (!alive.current || writing.current || !visible()) return;
     const version = ++revision.current;
     current.current = null;
+    setRecoverable(false);
     setPending('read');
     setNotice(receipt);
     try {
@@ -81,6 +87,7 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
       if (!alive.current || revision.current !== version) return;
       setData(null);
       setChoosing(false);
+      setRecoverable(!hidden(error));
       setNotice(hidden(error) ? '' : 'Could not check handovers. Refresh to try again.');
     } finally {
       if (alive.current && revision.current === version) setPending('');
@@ -93,22 +100,33 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
     return () => { alive.current = false; current.current = null; revision.current++; };
   }, [refresh]);
 
-  // Private notifications invalidate this list. They never grant access or
-  // confirm an assignment. A reconnect also catches decisions made offline.
+  // Reconnect even after an offline read cleared the list. Only retry reads.
+  // A withdrawn endpoint must stay hidden until the pane is reopened.
   const socket = getSocket();
+  useEffect(() => {
+    if (!data && !recoverable) return undefined;
+    // The browser and the socket can report the same recovery together.
+    // React may reuse the last list if the server has no changes.
+    const version = revision.current;
+    const reconnect = () => {
+      if (current.current || (recoverable && revision.current === version)) refresh();
+    };
+    socket?.on('connect', reconnect);
+    window.addEventListener('online', reconnect);
+    return () => {
+      socket?.off('connect', reconnect);
+      window.removeEventListener('online', reconnect);
+    };
+  }, [socket, data, recoverable, refresh]);
+
   useEffect(() => {
     if (!socket || !data) return undefined;
     const event = table ? 'floor_tab_updated' : 'duty_handover_changed';
     const invalidate = payload => {
       if (payload?.businessProfileId === businessId && (table || payload.kind === kind)) refresh();
     };
-    const reconnect = () => refresh();
     socket.on(event, invalidate);
-    socket.on('connect', reconnect);
-    return () => {
-      socket.off(event, invalidate);
-      socket.off('connect', reconnect);
-    };
+    return () => { socket.off(event, invalidate); };
   }, [socket, data, businessId, kind, table, refresh]);
 
   // Refresh incoming work only while the pane is visible. A withdrawn or
@@ -126,7 +144,8 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
   const usable = row => validId(job(row)) && label(row);
   const live = offer => Date.parse(offer.expiresAt) > Date.now();
   const offers = (data?.offers || []).filter(o => usable(o) && validId(o.id) && validPeer(o.peer)
-    && ['IN', 'OUT'].includes(o.direction) && live(o));
+    && ['IN', 'OUT'].includes(o.direction) && live(o))
+    .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
   const review = (data?.review || []).filter(usable);
   const missingReview = review.length !== (data?.review?.length ?? 0);
   const jobs = (data?.eligible || []).filter(row => usable(row) && Array.isArray(row.peers)
@@ -189,10 +208,13 @@ function Panel({ kind, businessId, userId, tableLabels, onChanged }) {
           ))}
           {missingReview && <span role="status">Some cover details are unavailable. Refresh to check the assignment.</span>}
           {offers.map(o => (
-            <div key={o.id} style={rowStyle}>
+            <div key={o.id} style={rowStyle} role="group" aria-label={label(o)}>
               <span>{o.direction === 'IN'
                 ? (text(o.peer.username) || 'A teammate') + ' offered you ' + label(o)
                 : label(o) + ' stays with you until ' + (text(o.peer.username) || 'your teammate') + ' accepts.'}</span>
+              <time className="i-small" dateTime={o.expiresAt}>
+                Expires {deadline.format(Date.parse(o.expiresAt))} GMT
+              </time>
               {o.direction === 'IN' ? <>
                 <Button {...button} variant="primary" onClick={() => submit(o, 'ACCEPT')}>Accept</Button>
                 <Button {...button} onClick={() => submit(o, 'DECLINE')}>Decline</Button>
