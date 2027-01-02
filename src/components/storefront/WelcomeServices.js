@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { readStayVenue, venueTypes } from '@/lib/stayVenue';
 import { request } from '@/lib/apiCore';
 import { clean, stationClosedAt } from '@/lib/stationHours';
 import { stationItems, welcomeSchedule } from '@/lib/storefrontPresentation';
@@ -45,7 +46,8 @@ export function useWelcomeServices({ business, scope, category, content, dineOnl
   const midnight = Date.parse(day) + 86400000;
   let refreshAt = Infinity;
   let items;
-  const path = availabilityPath(category, business.id, day);
+  const venue = category === 'HOSPITALITY' ? readStayVenue(business) : null;
+  const path = category === 'HOSPITALITY' && !venue ? null : availabilityPath(category, business.id, day);
   const query = useQuery({
     queryKey: ['experience-studio', scope, 'welcome', path],
     enabled: Boolean(path),
@@ -103,12 +105,19 @@ export function useWelcomeServices({ business, scope, category, content, dineOnl
         && Date.parse(story.expiresAt) > now) : null;
     // The inventory snapshot is not a search for the customer's dates.
     choice(BedDouble, 'Find a room', true, 'View rooms and dates', 'Rooms and suites', 'Select dates to check room availability.');
-    const event = choice(Calendar, 'Events', events && events.length > 0, 'See what’s on at the hotel', 'Upcoming events', 'Explore events at this venue.', 'No current events');
-    event.items = events?.map((story) => ({
-      id: story.id, title: story.caption.replace(/(^|\s)#event(?=\s|$)/ig, ' ').trim() || 'Hotel event',
-      images: [story.mediaUrl], ...welcomeSchedule(story.eventStartsAt), note: clean(story.eventLocation),
-    }));
-    if (events?.length) refreshAt = events.reduce((next, event) => Math.min(next, Date.parse(event.expiresAt)), midnight);
+    if (venue) {
+      const uses = venue.types.map((type) => venueTypes[type]).join(', ');
+      const limit = venue.capacity === 1 ? 'Up to 1 guest' : venue.capacity ? 'Up to ' + venue.capacity.toLocaleString('en-GH') + ' guests' : 'Ask about capacity';
+      const hosting = choice(Calendar, 'Host an event', true, limit, 'Event space',
+        uses + '. ' + limit + '. Contact the hotel for dates and prices.');
+      hosting.items = [];
+      const event = choice(Calendar, 'Events', events && events.length > 0, 'See what’s on at the hotel', 'Upcoming events', 'Explore events at this venue.', 'No current events');
+      event.items = events?.map((story) => ({
+        id: story.id, title: story.caption.replace(/(^|\s)#event(?=\s|$)/ig, ' ').trim() || 'Hotel event',
+        images: [story.mediaUrl], ...welcomeSchedule(story.eventStartsAt), note: clean(story.eventLocation),
+      }));
+      if (events?.length) refreshAt = events.reduce((next, event) => Math.min(next, Date.parse(event.expiresAt)), midnight);
+    }
   } else if (category === 'LOGISTICS') {
     const parcel = data?.date === day && Array.isArray(data.departures) ? data.departures.filter((trip) =>
       trip?.businessProfileId === business.id && String(trip.id ?? '').trim()
