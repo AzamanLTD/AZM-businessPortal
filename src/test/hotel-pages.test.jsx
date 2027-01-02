@@ -1363,9 +1363,15 @@ describe('rooms', () => {
     const rows = await screen.findAllByTestId('room-row');
     fireEvent.click(within(rows.find((r) => within(r).queryByText('Room 101'))).getByRole('button', { name: 'Manage' }));
     fireEvent.change(await screen.findByLabelText('Notes'), { target: { value: 'New curtains' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kitchen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shared bathroom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Own bathroom' }));
+    expect(screen.getByRole('button', { name: 'Shared bathroom' }).getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(asked('PATCH', /hotel\/rooms\/[^/]+$/)).toHaveLength(1));
     const body = asked('PATCH', /hotel\/rooms\/[^/]+$/)[0].body;
+    expect(body.amenities).toEqual(expect.arrayContaining(['Kitchen', 'Own bathroom']));
+    expect(body.amenities).not.toContain('Shared bathroom');
     expect(body).not.toHaveProperty('status');
     expect(body).toMatchObject({ roomNumber: '101', notes: 'New curtains', basePriceGhs: '450.00', weekendPriceGhs: '550.00' });
     expect(body).not.toHaveProperty('basePriceUsdc');
@@ -1376,9 +1382,11 @@ describe('rooms', () => {
     fireEvent.change(await screen.findByLabelText('Room number'), { target: { value: '401' } });
     fireEvent.change(screen.getAllByLabelText('Floor').at(-1), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('Base price per night (GH₵)'), { target: { value: '80' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kitchenette' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shared bathroom' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
     await waitFor(() => expect(asked('POST', /hotel\/rooms$/)).toHaveLength(1));
-    expect(asked('POST', /hotel\/rooms$/)[0].body).toMatchObject({ roomNumber: '401', floor: 4, basePriceGhs: '80', roomType: 'STANDARD' });
+    expect(asked('POST', /hotel\/rooms$/)[0].body).toMatchObject({ roomNumber: '401', floor: 4, basePriceGhs: '80', roomType: 'STANDARD', amenities: ['Kitchenette', 'Shared bathroom'] });
     expect(asked('POST', /hotel\/rooms$/)[0].body).not.toHaveProperty('basePriceUsdc');
     expect(asked('POST', /hotel\/rooms$/)[0].body).not.toHaveProperty('basePrice');
   });

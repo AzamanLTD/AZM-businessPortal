@@ -375,19 +375,30 @@ function WeekendDialog({ blocked, open, onClose, calendar, rooms, onChanged }) {
 // ── Rooms ────────────────────────────────────────────────────────────────────
 
 function AmenityPicker({ value, onChange, disabled }) {
-  const known = [...AMENITIES, ...value.filter((a) => !AMENITIES.includes(a))];
+  // Preserve the original labels when a room was first set up on a phone.
+  const known = [...new Set([...AMENITIES.map((label) => {
+    const alias = { 'Own bathroom': 'Private bathroom', WiFi: 'Wi-Fi', AC: 'Air conditioner', Desk: 'Work desk' }[label];
+    return alias && value.includes(alias) ? alias : label;
+  }), ...value])];
+  function toggle(label) {
+    if (value.includes(label)) return onChange(value.filter((item) => item !== label));
+    const bathroom = ['Own bathroom', 'Private bathroom', 'Shared bathroom'];
+    const retained = bathroom.includes(label) ? value.filter((item) => !bathroom.includes(item)) : value;
+    onChange([...retained, label]);
+  }
   return (
     <div>
       <div className="i-caption" style={{ marginBottom: 8 }}>Amenities</div>
+      <p className="i-caption">Choose what guests get with this room. Leave anything unconfirmed blank.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {known.map((a) => {
           const on = value.includes(a);
           return (
             <button
               key={a} type="button" aria-pressed={on} disabled={disabled}
-              onClick={() => onChange(on ? value.filter((x) => x !== a) : [...value, a])}
+              onClick={() => toggle(a)}
               style={{
-                display: 'inline-flex', alignItems: 'center', height: 32, padding: '0 12px', borderRadius: 'var(--rp)', cursor: disabled ? 'default' : 'pointer',
+                display: 'inline-flex', alignItems: 'center', minHeight: 48, padding: '0 12px', borderRadius: 'var(--rp)', cursor: disabled ? 'default' : 'pointer',
                 font: '500 13px/1 var(--font)', transition: 'background-color var(--t-hover) var(--ease), border-color var(--t-hover) var(--ease)',
                 border: `1px solid ${on ? 'var(--accent-soft)' : 'var(--line)'}`, background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
               }}

@@ -129,7 +129,12 @@ export const roomTypeOptions = (rooms = []) => {
   return [...ROOM_TYPES, ...extra.map((value) => ({ value, label: roomTypeLabel(value) }))];
 };
 export const floorLabel = (floor) => (floor == null ? 'No floor' : floor === 0 ? 'Ground floor' : `Floor ${floor}`);
-export const AMENITIES = ['WiFi', 'AC', 'TV', 'Minibar', 'Ocean View', 'Balcony', 'Bathtub', 'Room Service', 'Coffee Maker', 'Desk'];
+export const AMENITIES = [
+  'Own bathroom', 'Shared bathroom', 'Hot water', 'Bathtub',
+  'Kitchen', 'Kitchenette', 'Shared kitchen', 'Fridge', 'Coffee Maker', 'Minibar',
+  'WiFi', 'AC', 'Fan', 'TV', 'Safe', 'Desk', 'Balcony', 'Ocean View',
+  'Breakfast included', 'Room Service', 'Step-free access',
+];
 
 /**
  * The statuses the server lets a person set by hand (HotelOpsService.updateRoomStatus):
