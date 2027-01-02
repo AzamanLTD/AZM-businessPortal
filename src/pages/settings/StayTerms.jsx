@@ -25,6 +25,7 @@ import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { toast } from '@/lib/toast';
 import { loadFailure, useRights } from '@/lib/hotelModel';
 import { Button, Card, CardBody, CardHead, Failed, Input, PageHead, Select, Skel, Switch } from '@/components/instrument';
+import StayVenueCard from '@/components/hotel/StayVenueCard';
 import StayExtrasCard from '@/components/hotel/StayExtrasCard';
 
 const WINDOWS = [0, 12, 24, 48, 72, 168];
@@ -167,6 +168,8 @@ export default function StayTerms() {
                 )}
               </CardBody>
             </Card>
+
+            <StayVenueCard />
 
             <StayExtrasCard
               canRead={!resolving && allowed(['hotel.rates.manage', 'hotel.front_desk.manage'])}

@@ -28,6 +28,7 @@ function preview(category, content = {}, overrides = {}) {
   const page = render(view('a'));
   return { onChange, switchBusiness: () => page.rerender(view('b')) };
 }
+const venue = { businessMeta: { stayVenue: { enabled: true, types: ['WEDDING', 'POOL_PARTY'], capacity: 120 } } };
 const button = (name) => screen.getByRole('button', { name });
 
 describe('Business welcome preview', () => {
@@ -136,11 +137,26 @@ describe('Business welcome preview', () => {
     expect(request).toHaveBeenLastCalledWith('/api/storefront/b/fulfilment-options', expect.anything());
   });
 
+  it('does not read or offer event services for a hotel without venue settings', () => {
+    preview('HOSPITALITY', { rooms: [] });
+    expect(button(/^Find a room/)).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Events|^Host an event/ })).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('describes venue options even when no poster has been published', async () => {
+    request.mockResolvedValue({ success: true, stories: [] });
+    preview('HOSPITALITY', { rooms: [] }, venue);
+    await screen.findByText('No current events');
+    fireEvent.click(button(/^Host an event/));
+    expect(screen.getByText('Weddings, Pool parties. Up to 120 guests. Contact the hotel for dates and prices.')).toBeVisible();
+  });
+
   it('uses scheduled public events at this venue only and leaves dates to room search', async () => {
     const now = Date.now();
     const event = { id: 'event1', caption: 'Dance #event', mediaUrl: '/poster.jpg', businessProfileId: 'b', eventStartsAt: new Date(now + 10000).toISOString(), expiresAt: new Date(now + 20000).toISOString() };
     request.mockResolvedValue({ success: true, stories: [event, { ...event, businessProfileId: 'a', caption: 'An update' }, { ...event, businessProfileId: 'a', expiresAt: new Date(now - 1).toISOString() }] });
-    const { switchBusiness } = preview('HOSPITALITY', { rooms: [{ id: 'suite', status: 'RESERVED' }] });
+    const { switchBusiness } = preview('HOSPITALITY', { rooms: [{ id: 'suite', status: 'RESERVED' }] }, venue);
     await screen.findByText('No current events');
     expect(button(/^Events/)).toBeDisabled();
     fireEvent.click(button(/^Find a room/));
@@ -168,7 +184,7 @@ describe('Business welcome preview', () => {
       id: 'event1', caption: '#event Jazz #eventful', mediaUrl: '/jazz.jpg', businessProfileId: 'a',
       eventLocation: 'Ballroom', eventStartsAt: '2027-01-01T08:00:00Z', expiresAt: '2027-01-01T09:00:03Z',
     }] });
-    preview('HOSPITALITY', { rooms: [] });
+    preview('HOSPITALITY', { rooms: [] }, venue);
     await act(() => vi.advanceTimersByTimeAsync(50));
     expect(button(/^Find a room/)).toBeEnabled();
     fireEvent.click(button(/^Events/));
